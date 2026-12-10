@@ -65,6 +65,12 @@ export function SubscriptionSection({ orgId }) {
       </div>
       {sub && <label className="mt-2 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400"><input type="checkbox" checked={pick.allowOverLimit} onChange={(e) => setPick({ ...pick, allowOverLimit: e.target.checked })} /> Allow even if the company is over the new plan’s limits</label>}
 
+      {sub && !['cancelled', 'suspended'].includes(sub.status) && (
+        <div className="mt-4">
+          <Button variant="secondary" loading={busy} onClick={() => run(() => platformAdminApi.generateInvoice(orgId), 'Invoice ready — see the Billing page to record its payment.')}>Create next invoice</Button>
+        </div>
+      )}
+
       {sub && NEXT_STATUS[sub.status]?.length > 0 && (
         <div className="mt-4 grid gap-3 sm:grid-cols-[auto_1fr_auto] sm:items-end">
           <Label label="Set status"><select className={fieldClass} value={statusForm.status} onChange={(e) => setStatusForm({ ...statusForm, status: e.target.value })}><option value="">Choose…</option>{NEXT_STATUS[sub.status].map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</select></Label>

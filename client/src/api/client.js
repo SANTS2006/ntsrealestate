@@ -69,6 +69,11 @@ apiClient.interceptors.response.use(
       return apiClient.request(config);
     }
 
+    // The company's subscription has lapsed: everything except billing is paused, so send people to the billing page.
+    if (error.response?.status === 402 && error.response?.data?.error?.code === 'SUBSCRIPTION_REQUIRED' && window.location.pathname !== '/billing') {
+      window.location.assign('/billing');
+    }
+
     // An expired session: tell the auth context so the route guard can send
     // the person to sign in (once), instead of every page showing its own error.
     if (error.response?.status === 401 && !/\/(auth|platform-admin)\//.test(error.config?.url ?? '') && !/\/login$/.test(error.config?.url ?? '')) {

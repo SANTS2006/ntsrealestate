@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  addDays, addMonths, periodEnd, effectivePrice, scheduledPrices, exceedsLimit, featureAllowed, canTransition, restrictiveChanges, featureDiff,
+  addDays, addMonths, periodEnd, effectivePrice, scheduledPrices, exceedsLimit, featureAllowed, canTransition, restrictiveChanges, featureDiff, isAccessBlocked, nextInvoicePeriod, PAYMENT_REACTIVATES,
 } from '../../../server/src/services/subscription/planRules.js';
 import { createPlanSchema, changePriceSchema } from '../../../server/src/validators/plan.validators.js';
 
@@ -90,5 +90,40 @@ describe('plan input validation', () => {
     const id = '3f2b8c1e-5d4a-4b6f-9a7e-1c2d3e4f5a6b';
     expect(changePriceSchema.safeParse({ params: { id }, body: { interval: 'monthly', amount: 12, currency: 'SLE' } }).success).toBe(false);
     expect(changePriceSchema.safeParse({ params: { id }, body: { interval: 'monthly', amount: 12, currency: 'SLE', reason: 'Annual review' } }).success).toBe(true);
+  });
+});
+
+describe('access gate', () => {
+  const now = d('2026-12-20');
+  it('never blocks trialing, active or unsubscribed companies', () => {
+    expect(isAccessBlocked(null, now)).toBe(false);
+    expect(isAccessBlocked({ status: 'trialing' }, now)).toBe(false);
+    expect(isAccessBlocked({ status: 'active', currentPeriodEnd: d('2020-01-01') }, now)).toBe(false);
+  });
+  it('always blocks expired, suspended and cancelled companies', () => {
+    for (const status of ['expired', 'suspended', 'cancelled']) expect(isAccessBlocked({ status }, now)).toBe(true);
+  });
+  it('blocks a past-due company only after the grace period', () => {
+    expect(isAccessBlocked({ status: 'past_due', currentPeriodEnd: d('2026-12-19') }, now, 3)).toBe(false);
+    expect(isAccessBlocked({ status: 'past_due', currentPeriodEnd: d('2026-12-10') }, now, 3)).toBe(true);
+    expect(isAccessBlocked({ status: 'past_due', currentPeriodEnd: null }, now, 3)).toBe(true);
+  });
+});
+
+describe('invoice periods', () => {
+  it('first invoice starts when the trial ends and is due then', () => {
+    const p = nextInvoicePeriod({ status: 'trialing', trialEndsAt: d('2026-12-24'), interval: 'monthly' }, d('2026-12-10'));
+    expect([iso(p.periodStart), iso(p.periodEnd), iso(p.dueDate)]).toEqual(['2026-12-24', '2027-01-24', '2026-12-24']);
+  });
+  it('later invoices continue from the paid period, monthly or annual', () => {
+    const m = nextInvoicePeriod({ status: 'active', currentPeriodEnd: d('2027-01-24'), interval: 'monthly' }, d('2027-01-20'));
+    expect(iso(m.periodEnd)).toBe('2027-02-24');
+    const a = nextInvoicePeriod({ status: 'active', currentPeriodEnd: d('2027-01-24'), interval: 'annual' }, d('2027-01-20'));
+    expect(iso(a.periodEnd)).toBe('2028-01-24');
+  });
+  it('a payment reactivates lapsed companies but not manually suspended or cancelled ones', () => {
+    expect(PAYMENT_REACTIVATES).toEqual(expect.arrayContaining(['trialing', 'past_due', 'expired']));
+    expect(PAYMENT_REACTIVATES).not.toContain('suspended');
+    expect(PAYMENT_REACTIVATES).not.toContain('cancelled');
   });
 });

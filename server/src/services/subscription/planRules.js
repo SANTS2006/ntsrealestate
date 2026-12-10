@@ -83,3 +83,30 @@ export function featureDiff(fromFeatures, toFeatures) {
     removed: fromFeatures.filter((f) => !toFeatures.includes(f)),
   };
 }
+
+// ── Billing ──
+
+export const DEFAULT_GRACE_DAYS = 3;
+
+// Who is shut out of the operational app. Trialing and active companies never are; expired, suspended and
+// cancelled ones always are; a past-due one only after its grace period. No subscription = never blocked.
+export function isAccessBlocked(sub, now = new Date(), graceDays = DEFAULT_GRACE_DAYS) {
+  if (!sub) return false;
+  if (['expired', 'suspended', 'cancelled'].includes(sub.status)) return true;
+  if (sub.status === 'past_due') {
+    if (!sub.currentPeriodEnd) return true;
+    return now > addDays(new Date(sub.currentPeriodEnd), graceDays);
+  }
+  return false;
+}
+
+// The period the next invoice covers: it starts where the current paid time ends (the end of the trial for a
+// company still trialing) and is due when that period begins.
+export function nextInvoicePeriod(sub, now = new Date()) {
+  const start = sub.status === 'trialing' && sub.trialEndsAt ? new Date(sub.trialEndsAt) : new Date(sub.currentPeriodEnd ?? now);
+  return { periodStart: start, periodEnd: periodEnd(start, sub.interval), dueDate: start };
+}
+
+// Statuses a confirmed payment brings back to "active". A manually suspended or cancelled company is never
+// reactivated by a payment alone: that needs an explicit decision.
+export const PAYMENT_REACTIVATES = ['trialing', 'active', 'past_due', 'expired'];

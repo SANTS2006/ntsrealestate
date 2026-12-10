@@ -3,6 +3,7 @@ import {
 } from 'lucide-react';
 
 import { hasPermission } from './capabilities.js';
+import { featureEnabled, featureForPath } from './entitlements.js';
 
 // Permission-aware navigation (§77 of the requirements): `roles` narrows
 // which roles see a nav item at all. This is a UX convenience ONLY —
@@ -69,6 +70,7 @@ export const NAV_SECTIONS = [
 export function isNavItemVisible(item, roles) {
   if (item.roles && !item.roles.some((r) => roles.includes(r))) return false;
   if (item.children) return visibleChildren(item, roles).length > 0;
+  if (item.to && featureForPath(item.to) && !featureEnabled(featureForPath(item.to))) return false;
   return !item.permission || hasPermission(item.permission);
 }
 

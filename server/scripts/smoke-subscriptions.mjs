@@ -3,6 +3,8 @@
 import { prisma } from '../src/config/database.js';
 import * as plans from '../src/services/plan.service.js';
 import * as subs from '../src/services/subscription.service.js';
+import * as billing from '../src/services/billing.service.js';
+import { getAccessState, invalidateAccess } from '../src/services/subscription/accessGate.js';
 
 const actor = { id: null, firstName: 'Smoke', lastName: 'Test', email: 'smoke@test.invalid' };
 const tag = Date.now().toString(36);
@@ -78,6 +80,36 @@ try {
   await subs.setSubscriptionStatus(orgId, 'active', 'Smoke payment confirmed', actor);
   check('expired subscription can be reactivated', (await subs.getOrganizationSubscription(orgId)).subscription.status === 'active');
 
+  // 9b. invoices, manual payments, reversal, void, access gate
+  const inv1 = await billing.generateInvoice(orgId, actor);
+  const again = await billing.generateInvoice(orgId, actor);
+  check('invoice created at the agreed price', inv1.created && Number(inv1.invoice.amount) === 100 && inv1.invoice.status === 'open');
+  check('same period can’t be invoiced twice', !again.created && again.invoice.id === inv1.invoice.id);
+  check('payment must match the invoice total', await throwsCode(() => billing.recordPayment(inv1.invoice.id, { amount: 50, currency: 'SLE', method: 'bank_transfer', reference: 'REF-1' }, actor), 400));
+  check('payment currency must match', await throwsCode(() => billing.recordPayment(inv1.invoice.id, { amount: 100, currency: 'USD', method: 'bank_transfer', reference: 'REF-1' }, actor), 400));
+  await prisma.tenantSubscription.update({ where: { organizationId: orgId }, data: { status: 'past_due', currentPeriodEnd: new Date(Date.now() - 10 * 86400000) } });
+  invalidateAccess(orgId);
+  check('past due beyond the grace period blocks access', (await getAccessState(orgId)).blocked === true);
+  const paid = await billing.recordPayment(inv1.invoice.id, { amount: 100, currency: 'SLE', method: 'bank_transfer', reference: 'REF-1' }, actor);
+  const afterPay = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('payment recorded and company reactivated', paid.reactivated && afterPay.status === 'active' && (await getAccessState(orgId)).blocked === false);
+  check('an invoice can’t be paid twice', await throwsCode(() => billing.recordPayment(inv1.invoice.id, { amount: 100, currency: 'SLE', method: 'bank_transfer', reference: 'REF-2' }, actor), 409));
+  check('a paid invoice can’t be voided', await throwsCode(() => billing.voidInvoice(inv1.invoice.id, 'nope', actor), 409));
+  await prisma.tenantSubscription.update({ where: { organizationId: orgId }, data: { currentPeriodEnd: afterPay.currentPeriodEnd } });
+  const inv2 = await billing.generateInvoice(orgId, actor);
+  check('next period gets its own invoice', inv2.created && inv2.invoice.id !== inv1.invoice.id && inv2.invoice.periodStart.getTime() === new Date(afterPay.currentPeriodEnd).getTime());
+  check('the same bank reference can’t be reused', await throwsCode(() => billing.recordPayment(inv2.invoice.id, { amount: 100, currency: 'SLE', method: 'bank_transfer', reference: 'REF-1' }, actor), 409));
+  check('failed duplicate left the invoice open', (await prisma.subscriptionInvoice.findUnique({ where: { id: inv2.invoice.id } })).status === 'open');
+  await billing.reversePayment(paid.payment.id, 'Smoke reversal', actor);
+  check('reversal reopens the invoice, keeps the payment record', (await prisma.subscriptionInvoice.findUnique({ where: { id: inv1.invoice.id } })).status === 'open' && (await prisma.subscriptionPayment.findUnique({ where: { id: paid.payment.id } })).status === 'reversed');
+  check('a reversal can’t be repeated', await throwsCode(() => billing.reversePayment(paid.payment.id, 'again', actor), 409));
+  await billing.voidInvoice(inv2.invoice.id, 'Smoke void', actor);
+  check('open invoice can be voided', (await prisma.subscriptionInvoice.findUnique({ where: { id: inv2.invoice.id } })).status === 'void');
+  await prisma.tenantSubscription.update({ where: { organizationId: orgId }, data: { status: 'active', currentPeriodEnd: new Date(Date.now() - 86400000) } });
+  const m1 = await billing.markOverdue(); const m2 = await billing.markOverdue();
+  check('lapsed period marked past due once (idempotent)', m1.marked >= 1 && m2.marked === 0 && (await subs.getOrganizationSubscription(orgId)).subscription.status === 'past_due');
+  await subs.setSubscriptionStatus(orgId, 'active', 'Smoke restore', actor);
+
   // 10. a plan that was never used can be deleted
   const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);
   await plans.deletePlan(c.id, actor);
@@ -90,6 +122,8 @@ try {
   results.push(false);
 } finally {
   if (orgId) {
+    await prisma.subscriptionPayment.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
+    await prisma.subscriptionInvoice.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.property.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.organization.deleteMany({ where: { id: orgId } }).catch((e) => console.error('cleanup org failed', e.message));
   }

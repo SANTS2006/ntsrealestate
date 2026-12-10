@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -20,14 +20,18 @@ const schema = z.object({
   adminEmail: z.string().trim().min(1, 'Enter the administrator email.').email('Enter a valid email address.'),
   primaryColor: z.string().regex(hexPattern, 'Pick a valid color.'),
   secondaryColor: z.string().regex(hexPattern, 'Pick a valid color.'),
+  planId: z.string().optional(),
+  interval: z.enum(['monthly', 'annual']).optional(),
 });
 
 export function CreateOrganizationModal({ open, onClose, onCreated }) {
   const [serverError, setServerError] = useState(null);
   const [logoFile, setLogoFile] = useState(null);
+  const [plans, setPlans] = useState([]);
+  useEffect(() => { if (open) platformAdminApi.listPlans({ status: 'active' }).then((r) => setPlans(r.data)).catch(() => setPlans([])); }, [open]);
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({
     resolver: zodResolver(schema),
-    defaultValues: { primaryColor: '#0f172a', secondaryColor: '#0ea5e9' },
+    defaultValues: { primaryColor: '#0f172a', secondaryColor: '#0ea5e9', planId: '', interval: 'monthly' },
   });
 
   const close = () => {
@@ -41,7 +45,7 @@ export function CreateOrganizationModal({ open, onClose, onCreated }) {
     setServerError(null);
     try {
       const formData = new FormData();
-      for (const [key, value] of Object.entries(body)) formData.append(key, value);
+      for (const [key, value] of Object.entries(body)) if (value !== '' && value !== undefined) formData.append(key, value);
       if (logoFile) formData.append('logo', logoFile);
 
       const res = await platformAdminApi.createOrganization(formData);
@@ -83,6 +87,24 @@ export function CreateOrganizationModal({ open, onClose, onCreated }) {
             <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Secondary color</label>
             <input type="color" className="h-10 w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1 dark:border-slate-700 dark:bg-slate-900" {...register('secondaryColor')} />
             {errors.secondaryColor && <p className="text-xs text-rose-600 dark:text-rose-400">{errors.secondaryColor.message}</p>}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="org-plan" className="text-sm font-medium text-slate-700 dark:text-slate-300">Plan (optional)</label>
+            <select id="org-plan" {...register('planId')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+              <option value="">No plan (unrestricted)</option>
+              {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <p className="text-xs text-slate-500 dark:text-slate-400">A plan starts its free trial straight away.</p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="org-interval" className="text-sm font-medium text-slate-700 dark:text-slate-300">Billing</label>
+            <select id="org-interval" {...register('interval')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+              <option value="monthly">Monthly</option>
+              <option value="annual">Annual</option>
+            </select>
           </div>
         </div>
 

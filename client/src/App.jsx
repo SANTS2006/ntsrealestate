@@ -11,6 +11,7 @@ import { LoadingState } from './components/ui/Spinner.jsx';
 import { WebsiteRedirect } from './components/WebsiteRedirect.jsx';
 import { BareAuthRedirect } from './components/auth/BareAuthRedirect.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
+import BillingPage from './pages/BillingPage.jsx';
 import LoginPage from './pages/auth/LoginPage.jsx';
 import RentPage from './pages/auth/RentPage.jsx';
 import RegisterPage from './pages/auth/RegisterPage.jsx';
@@ -56,6 +57,7 @@ const AuditLogsPage = lazy(() => import('./pages/audit/AuditLogsPage.jsx'));
 const ReferralsPage = lazy(() => import('./pages/referrals/ReferralsPage.jsx'));
 const ChatPage = lazy(() => import('./pages/chat/ChatPage.jsx'));
 const PlatformAdminInquiriesPage = lazy(() => import('./pages/platformAdmin/PlatformAdminInquiriesPage.jsx'));
+const PlatformAdminBillingPage = lazy(() => import('./pages/platformAdmin/PlatformAdminBillingPage.jsx'));
 const PlatformAdminPlansPage = lazy(() => import('./pages/platformAdmin/PlatformAdminPlansPage.jsx'));
 const PlatformAdminSupportPage = lazy(() => import('./pages/platformAdmin/PlatformAdminSupportPage.jsx'));
 const AgentsPage = lazy(() => import('./pages/agents/AgentsPage.jsx'));
@@ -110,6 +112,7 @@ export default function App() {
                 <Route path="/platform-admin/organizations" element={<Suspense fallback={<LoadingState />}><PlatformAdminOrganizationsPage /></Suspense>} />
                 <Route path="/platform-admin/administrators" element={<Suspense fallback={<LoadingState />}><PlatformAdminAdministratorsPage /></Suspense>} />
                 <Route path="/platform-admin/inquiries" element={<Suspense fallback={<LoadingState />}><PlatformAdminInquiriesPage /></Suspense>} />
+                <Route path="/platform-admin/billing" element={<Suspense fallback={<LoadingState />}><PlatformAdminBillingPage /></Suspense>} />
                 <Route path="/platform-admin/plans" element={<Suspense fallback={<LoadingState />}><PlatformAdminPlansPage /></Suspense>} />
                 <Route path="/platform-admin/support" element={<Suspense fallback={<LoadingState />}><PlatformAdminSupportPage /></Suspense>} />
                 <Route path="/platform-admin/maintenance" element={<Suspense fallback={<LoadingState />}><PlatformAdminMaintenancePage /></Suspense>} />
@@ -125,6 +128,8 @@ export default function App() {
                 automatically once signed in (see
                 api/organizations.js#getMyBranding). */}
             <Route element={<ProtectedRoute />}>
+              {/* Reachable even while the company is paused for non-payment. */}
+              <Route path="/billing" element={<BillingPage />} />
               <Route element={<DashboardLayout />}>
                 <Route path="/home" element={<Suspense fallback={<LoadingState />}><HomePage /></Suspense>} />
                 <Route path="/dashboard" element={<Suspense fallback={<LoadingState />}><DashboardPage /></Suspense>} />

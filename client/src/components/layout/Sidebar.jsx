@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import { ChevronDown, X } from 'lucide-react';
 import clsx from 'clsx';
 import { NAV_SECTIONS, isNavItemVisible, visibleChildren } from '../../config/navigation.js';
+import { useEntitlements } from '../../config/entitlements.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { useBranding } from '../../contexts/BrandingContext.jsx';
 import { useOptionalChat } from '../../contexts/ChatContext.jsx';
@@ -90,6 +91,7 @@ function BrandHeader({ onClose }) {
 
 export function Sidebar({ mobileOpen, onClose }) {
   const { user } = useAuth();
+  useEntitlements();
   const chat = useOptionalChat();
   const unreadChat = chat?.totalUnread ?? 0;
   const roles = user?.roles ?? [];

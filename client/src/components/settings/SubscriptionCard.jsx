@@ -4,6 +4,7 @@ import { Alert } from '../ui/Alert.jsx';
 import { Badge } from '../ui/Badge.jsx';
 import { LoadingState } from '../ui/Spinner.jsx';
 import { apiClient } from '../../api/client.js';
+import { BillingInvoices } from './BillingInvoices.jsx';
 import { money, dateFmt, SUB_TONE, statusLabel, UsageBar } from '../platformAdmin/planUi.jsx';
 
 // The company's own view of its plan: what it is on, what it has used and what it can still add.
@@ -39,6 +40,7 @@ export function SubscriptionCard() {
               <UsageBar label="Properties" used={sub.usage.properties} limit={sub.plan.maxProperties} />
               <UsageBar label="Users" used={sub.usage.users} limit={sub.plan.maxUsers} />
             </div>
+            <div><h3 className="mb-2 text-sm font-semibold text-slate-900 dark:text-slate-100">Invoices</h3><BillingInvoices /></div>
             {sub.currentPeriodEnd && sub.status !== 'trialing' && <p className="text-sm text-slate-500 dark:text-slate-400">Current period ends {dateFmt(sub.currentPeriodEnd)}.</p>}
           </>
         )}

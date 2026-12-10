@@ -2,9 +2,19 @@ import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { env } from '../config/env.js';
 import { verifyAccessToken } from '../auth/jwt.js';
+import { getAccessState, isAllowedWhenBlocked } from '../services/subscription/accessGate.js';
 import { findUserByIdUnscoped, findAuthContext } from '../repositories/user.repository.js';
 
 const ABSOLUTE_TIMEOUT_MS = env.SESSION_ABSOLUTE_TIMEOUT_HOURS * 60 * 60 * 1000;
+
+// A company whose subscription has lapsed (expired trial, unpaid past the grace period, or suspended) can still
+// sign in and reach billing, but nothing else. Checked here, on the server, for every authenticated request.
+async function assertSubscriptionAccess(organizationId, req) {
+  const state = await getAccessState(organizationId);
+  if (state.blocked && !isAllowedWhenBlocked(req.originalUrl)) {
+    throw new AppError('SUBSCRIPTION_REQUIRED', 'This company’s subscription is not active, so the system is paused. Please settle the outstanding invoice or contact the platform administrator.', 402, { status: state.status });
+  }
+}
 
 // Populates req.user = { id, organizationId, roles, authMethod } from
 // whichever credential is present — a session cookie (browser) or a
@@ -37,6 +47,8 @@ export const authenticate = asyncHandler(async (req, res, next) => {
       return req.session.destroy(() => next(AppError.forbidden('This company has been deactivated and all access has been revoked. Please contact the platform administrator.')));
     }
 
+    await assertSubscriptionAccess(user.organizationId, req);
+
     // A person can hold several roles. Until they pick one (see POST
     // /auth/active-role) they act with all of them together; once they do,
     // only that role's permissions apply.
@@ -54,6 +66,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     if (!user || user.status !== 'active' || user.organizationId !== payload.org) {
       throw AppError.unauthorized('This access token is no longer valid.');
     }
+    await assertSubscriptionAccess(user.organizationId, req);
     req.user = { id: user.id, organizationId: user.organizationId, roles: payload.roles ?? [], authMethod: 'jwt' };
     return next();
   }

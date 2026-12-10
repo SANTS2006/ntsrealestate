@@ -1626,6 +1626,7 @@ model TenantSubscription {
   organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   plan               SubscriptionPlan   @relation(fields: [planId], references: [id], onDelete: Restrict)
   events             SubscriptionEvent[]
+  invoices           SubscriptionInvoice[]
 
   @@index([planId, status])
   @@index([status, trialEndsAt])
@@ -1653,4 +1654,79 @@ model SubscriptionEvent {
   @@index([subscriptionId, createdAt])
   @@index([organizationId, createdAt])
   @@map("subscription_events")
+}
+
+// ── Subscription billing ─────────────────────────────────────────────────
+// Platform-side invoices for a company's subscription and the payments recorded
+// against them. Nothing here is ever deleted: an invoice is voided and a payment
+// is reversed, so the financial history stays intact. Foreign keys are RESTRICT.
+
+enum SubscriptionInvoiceStatus {
+  open
+  paid
+  void
+}
+
+enum SubscriptionPaymentStatus {
+  confirmed
+  reversed
+}
+
+model SubscriptionInvoice {
+  id             String                    @id @default(uuid()) @db.Uuid
+  number         String                    @unique
+  organizationId String                    @map("organization_id") @db.Uuid
+  subscriptionId String                    @map("subscription_id") @db.Uuid
+  planId         String                    @map("plan_id") @db.Uuid
+  planName       String                    @map("plan_name")
+  interval       BillingInterval
+  // The amount is fixed when the invoice is created and never changes afterwards.
+  amount         Decimal                   @db.Decimal(14, 2)
+  currency       String
+  status         SubscriptionInvoiceStatus @default(open)
+  periodStart    DateTime                  @map("period_start") @db.Timestamptz
+  periodEnd      DateTime                  @map("period_end") @db.Timestamptz
+  dueDate        DateTime                  @map("due_date") @db.Timestamptz
+  paidAt         DateTime?                 @map("paid_at") @db.Timestamptz
+  voidedAt       DateTime?                 @map("voided_at") @db.Timestamptz
+  voidReason     String?                   @map("void_reason")
+  createdById    String?                   @map("created_by_id") @db.Uuid
+  createdByName  String                    @map("created_by_name")
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+
+  subscription   TenantSubscription        @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  payments       SubscriptionPayment[]
+
+  @@unique([subscriptionId, periodStart])
+  @@index([organizationId, status])
+  @@index([status, dueDate])
+  @@map("subscription_invoices")
+}
+
+model SubscriptionPayment {
+  id             String                    @id @default(uuid()) @db.Uuid
+  invoiceId      String                    @map("invoice_id") @db.Uuid
+  organizationId String                    @map("organization_id") @db.Uuid
+  amount         Decimal                   @db.Decimal(14, 2)
+  currency       String
+  method         PaymentMethod
+  // 'manual' = recorded by a platform admin. A payment provider would add its own value here.
+  provider       String                    @default("manual")
+  reference      String?
+  note           String?
+  status         SubscriptionPaymentStatus @default(confirmed)
+  receivedAt     DateTime                  @map("received_at") @db.Timestamptz
+  recordedById   String?                   @map("recorded_by_id") @db.Uuid
+  recordedByName String                    @map("recorded_by_name")
+  reversedAt     DateTime?                 @map("reversed_at") @db.Timestamptz
+  reversalReason String?                   @map("reversal_reason")
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+
+  invoice        SubscriptionInvoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  // The same bank/mobile-money reference can't be recorded twice for one company.
+  @@unique([organizationId, method, reference])
+  @@index([invoiceId])
+  @@index([organizationId, receivedAt])
+  @@map("subscription_payments")
 }

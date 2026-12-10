@@ -3,6 +3,7 @@ import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
 import { PLAN_FEATURE_KEYS } from '../constants/planFeatures.js';
 import { platformAudit } from './platformAudit.service.js';
+import { invalidateAccess } from './subscription/accessGate.js';
 import {
   UNLIMITED, addDays, periodEnd, effectivePrice, exceedsLimit, featureAllowed, canTransition, DEFAULT_TRIAL_DAYS,
 } from './subscription/planRules.js';
@@ -175,6 +176,7 @@ export async function assignPlanByPlatformAdmin(organizationId, body, actor, req
     actor, action: result.created ? 'subscription.created' : 'subscription.plan_changed', targetType: 'organization', targetId: organizationId, targetLabel: org.name,
     details: { planId: body.planId, interval: body.interval, trial: result.subscription.status === 'trialing' }, req,
   });
+  invalidateAccess(organizationId);
   return getOrganizationSubscription(organizationId);
 }
 
@@ -199,6 +201,7 @@ export async function setSubscriptionStatus(organizationId, status, reason, acto
       data: { subscriptionId: sub.id, organizationId, type: 'status_changed', fromStatus: sub.status, toStatus: status, reason, actorId: actor?.id ?? null, actorName: actorName(actor) },
     }),
   ]);
+  invalidateAccess(organizationId);
   await platformAudit({
     actor, action: 'subscription.status_changed', targetType: 'organization', targetId: organizationId, targetLabel: sub.organization.name,
     details: { from: sub.status, to: status, reason }, req,
@@ -212,11 +215,18 @@ export async function setSubscriptionStatus(organizationId, status, reason, acto
 // (Blocking access for expired subscriptions arrives with the billing phase, once there is a
 // way for a company to pay; until then this only keeps the status truthful.)
 export async function expireTrials(now = new Date()) {
-  const due = await prisma.tenantSubscription.findMany({ where: { status: 'trialing', trialEndsAt: { lte: now } }, select: { id: true, organizationId: true } });
+  const due = await prisma.tenantSubscription.findMany({ where: { status: 'trialing', trialEndsAt: { lte: now } }, select: { id: true, organizationId: true, priceAmount: true, interval: true } });
   let expired = 0;
   for (const s of due) {
-    const res = await prisma.tenantSubscription.updateMany({ where: { id: s.id, status: 'trialing' }, data: { status: 'expired' } });
+    // A free plan has nothing to pay: its trial simply becomes the first paid-up period.
+    const free = Number(s.priceAmount) === 0;
+    const res = await prisma.tenantSubscription.updateMany({
+      where: { id: s.id, status: 'trialing' },
+      data: free ? { status: 'active', currentPeriodStart: now, currentPeriodEnd: periodEnd(now, s.interval) } : { status: 'expired' },
+    });
+    if (res.count === 1 && free) continue;
     if (res.count === 1) {
+      invalidateAccess(s.organizationId);
       expired += 1;
       await prisma.subscriptionEvent.create({
         data: { subscriptionId: s.id, organizationId: s.organizationId, type: 'trial_expired', fromStatus: 'trialing', toStatus: 'expired', actorName: 'System' },
