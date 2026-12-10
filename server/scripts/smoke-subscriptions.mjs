@@ -1,0 +1,103 @@
+// Exercises the subscription services end to end against the configured database, using a throwaway
+// plan and company that are removed again. Run: node scripts/smoke-subscriptions.mjs
+import { prisma } from '../src/config/database.js';
+import * as plans from '../src/services/plan.service.js';
+import * as subs from '../src/services/subscription.service.js';
+
+const actor = { id: null, firstName: 'Smoke', lastName: 'Test', email: 'smoke@test.invalid' };
+const tag = Date.now().toString(36);
+const results = [];
+const check = (name, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ' — ' + extra : ''}`); };
+const throwsCode = async (fn, code) => { try { await fn(); return false; } catch (e) { return e.code === code || e.statusCode === code; } };
+
+let orgId; const planIds = [];
+try {
+  // 1. plan with limits, a feature, two prices
+  const a = await plans.createPlan({ code: `smoke-a-${tag}`, name: 'Smoke A', currency: 'SLE', maxProperties: 1, maxUsers: 2, trialEnabled: true, trialDays: 14, features: ['reports'], isPublic: true, prices: { monthly: 100, annual: 1000 } }, actor);
+  planIds.push(a.id);
+  check('plan created with current prices', a.prices.monthly.amount === 100 && a.prices.annual.amount === 1000);
+  check('duplicate plan code rejected', await throwsCode(() => plans.createPlan({ code: `smoke-a-${tag}`, name: 'Dup', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor), 409));
+
+  // 2. company + 14-day trial
+  const org = await prisma.organization.create({ data: { name: `Smoke ${tag}`, slug: `smoke-${tag}`, email: `smoke-${tag}@test.invalid` } });
+  orgId = org.id;
+  const r = await subs.assignPlanByPlatformAdmin(orgId, { planId: a.id, interval: 'monthly', startTrial: true }, actor);
+  const sub = r.subscription;
+  const days = Math.round((new Date(sub.trialEndsAt) - new Date(sub.trialStartedAt)) / 86400000);
+  check('trial started, 14 days, status trialing', sub.status === 'trialing' && days === 14, `${days} days`);
+  check('agreed price copied onto the subscription', sub.price.amount === 100 && sub.price.currency === 'SLE');
+
+  // 3. entitlements
+  check('feature in plan allowed', !(await throwsCode(() => subs.assertFeature(orgId, 'reports'), 'FEATURE_NOT_IN_PLAN')));
+  check('feature missing from plan blocked', await throwsCode(() => subs.assertFeature(orgId, 'expenses'), 'FEATURE_NOT_IN_PLAN'));
+  check('no subscription = unrestricted (legacy company)', (await subs.getEntitlements('00000000-0000-0000-0000-000000000000')).subscribed === false);
+
+  // 4. property limit (1 allowed)
+  await subs.assertWithinLimit(orgId, 'properties');
+  await prisma.property.create({ data: { organizationId: orgId, propertyCode: `S${tag}`, name: 'Smoke property', propertyType: 'residential', address: '1 Test Street' } });
+  check('second property blocked at the limit', await throwsCode(() => subs.assertWithinLimit(orgId, 'properties'), 'PLAN_LIMIT_REACHED'));
+  await prisma.property.updateMany({ where: { organizationId: orgId }, data: { status: 'archived' } });
+  check('archived properties do not count', !(await throwsCode(() => subs.assertWithinLimit(orgId, 'properties'), 'PLAN_LIMIT_REACHED')));
+
+  // 5. price change keeps history and grandfathers the subscriber
+  const changed = await plans.changePrice(a.id, { interval: 'monthly', amount: 150, currency: 'SLE', reason: 'Smoke test increase' }, actor);
+  const after = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('plan price updated', changed.plan.prices.monthly.amount === 150);
+  check('existing subscriber keeps agreed price', after.price.amount === 100);
+  check('price history preserved (old + new)', changed.plan.priceHistory.length === 3 && changed.plan.priceHistory.some((p) => p.amount === 100));
+  check('future-dated price is scheduled, not current', (await plans.changePrice(a.id, { interval: 'monthly', amount: 200, currency: 'SLE', effectiveFrom: new Date(Date.now() + 30 * 86400000), reason: 'Smoke test scheduled' }, actor)).plan.prices.monthly.amount === 150);
+
+  // 6. restrictive edit needs confirmation
+  check('lowering a limit with subscribers needs confirmation', await throwsCode(() => plans.updatePlan(a.id, { maxProperties: 1, features: [] }, actor), 'CONFIRMATION_REQUIRED'));
+  await plans.updatePlan(a.id, { description: 'harmless edit' }, actor);
+
+  // 7. deactivate blocks new assignment, delete blocked, archive allowed
+  await plans.setPlanStatus(a.id, 'deactivate', actor);
+  const org2 = await prisma.organization.create({ data: { name: `Smoke2 ${tag}`, slug: `smoke2-${tag}`, email: `smoke2-${tag}@test.invalid` } });
+  check('inactive plan can’t get new subscribers', await throwsCode(() => subs.assignPlanByPlatformAdmin(org2.id, { planId: a.id, interval: 'monthly', startTrial: true }, actor), 409));
+  await prisma.organization.delete({ where: { id: org2.id } });
+  check('plan with subscribers can’t be deleted', await throwsCode(() => plans.deletePlan(a.id, actor), 'PLAN_IN_USE'));
+  await plans.setPlanStatus(a.id, 'activate', actor);
+
+  // 8. migration to a plan with a lower limit is blocked, then allowed when approved
+  const b = await plans.createPlan({ code: `smoke-b-${tag}`, name: 'Smoke B', currency: 'SLE', maxProperties: 5, maxUsers: 5, trialEnabled: false, trialDays: 14, features: ['reports', 'expenses'], isPublic: true, prices: { monthly: 300 } }, actor);
+  planIds.push(b.id);
+  const preview = await plans.previewMigration(a.id, b.id);
+  check('migration preview lists the company and feature diff', preview.affected.length === 1 && preview.features.added.includes('expenses'));
+  const moved = await plans.migrateSubscribers({ fromPlanId: a.id, toPlanId: b.id, reprice: false, allowOverLimit: false, reason: 'Smoke migration' }, actor);
+  const afterMove = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('subscriber migrated, agreed price unchanged', moved.migrated.length === 1 && afterMove.plan.id === b.id && afterMove.price.amount === 100);
+
+  // 9. statuses and trial expiry
+  await prisma.tenantSubscription.update({ where: { organizationId: orgId }, data: { trialEndsAt: new Date(Date.now() - 1000) } });
+  const first = await subs.expireTrials();
+  const second = await subs.expireTrials();
+  const expired = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('trial expires automatically, once (idempotent)', expired.status === 'expired' && first.expired >= 1 && second.expired === 0);
+  check('invalid status transition rejected (expired → past_due)', await throwsCode(() => subs.setSubscriptionStatus(orgId, 'past_due', 'nope', actor), 'CONFLICT'));
+  await subs.setSubscriptionStatus(orgId, 'active', 'Smoke payment confirmed', actor);
+  check('expired subscription can be reactivated', (await subs.getOrganizationSubscription(orgId)).subscription.status === 'active');
+
+  // 10. a plan that was never used can be deleted
+  const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);
+  await plans.deletePlan(c.id, actor);
+  check('unused plan can be deleted', (await prisma.subscriptionPlan.findUnique({ where: { id: c.id } })) === null);
+
+  const analytics = await plans.planAnalytics();
+  check('analytics reflects real rows', analytics.plans.some((p) => p.planId === b.id && p.subscribers === 1 && p.active === 1));
+} catch (err) {
+  console.error('ERROR', err);
+  results.push(false);
+} finally {
+  if (orgId) {
+    await prisma.property.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
+    await prisma.organization.deleteMany({ where: { id: orgId } }).catch((e) => console.error('cleanup org failed', e.message));
+  }
+  await prisma.subscriptionEvent.deleteMany({ where: { OR: [{ organizationId: orgId ?? '00000000-0000-0000-0000-000000000000' }] } }).catch(() => {});
+  if (planIds.length) await prisma.subscriptionPlan.deleteMany({ where: { id: { in: planIds } } }).catch(() => {});
+  await prisma.platformAuditLog.deleteMany({ where: { actorEmail: actor.email } }).catch(() => {});
+  await prisma.$disconnect();
+  const failed = results.filter((r) => !r).length;
+  console.log(`\n${results.length - failed}/${results.length} checks passed`);
+  process.exit(failed ? 1 : 0);
+}

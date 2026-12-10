@@ -10,6 +10,7 @@ import { Alert } from '../../components/ui/Alert.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { LoadingState } from '../../components/ui/Spinner.jsx';
 import { platformAdminApi } from '../../api/platformAdmin.js';
+import { SubscriptionSection } from '../../components/platformAdmin/SubscriptionSection.jsx';
 
 const hexPattern = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i;
 
@@ -166,6 +167,8 @@ export function OrganizationDetailModal({ orgId, onClose, onChanged }) {
               </ul>
             )}
           </section>
+
+          <SubscriptionSection orgId={orgId} />
 
           <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Settings</h3>

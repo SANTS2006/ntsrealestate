@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { assignPlan } from './subscription.service.js';
 import { AppError } from '../utils/AppError.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { generateDefaultAdminPassword } from '../utils/defaultPassword.js';
@@ -221,7 +222,7 @@ export async function sendOrganizationAdminPasswordReset(organizationId, userId,
 // inside a DB transaction — see document.service.js for the same pattern),
 // with the org row updated in a follow-up call once it succeeds.
 export async function createOrganizationByPlatformAdmin({
-  name, slug: rawSlug, adminFirstName, adminLastName, adminEmail, primaryColor, secondaryColor, logoFile,
+  name, slug: rawSlug, adminFirstName, adminLastName, adminEmail, primaryColor, secondaryColor, logoFile, planId, interval,
 }, actor, req) {
   const slug = normalizeSlug(rawSlug);
   const slugError = assertValidSlug(slug);
@@ -254,6 +255,9 @@ export async function createOrganizationByPlatformAdmin({
       passwordHash, status: 'active', emailVerified: true, referralCode,
     }, tx);
     await assignRoleToUser(user.id, adminRole.id, tx);
+
+    // A plan is optional; when chosen the company starts on its free trial straight away.
+    if (planId) await assignPlan({ organizationId: org.id, planId, interval: interval ?? 'monthly', reason: 'Company created' }, actor, req, tx);
 
     return { organization: org, adminUser: user };
   }, { timeout: 15_000 });

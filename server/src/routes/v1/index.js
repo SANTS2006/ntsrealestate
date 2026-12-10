@@ -38,6 +38,7 @@ import { tenantAuthRouter } from './tenantAuth.routes.js';
 import { cronRun } from '../../controllers/backup.controller.js';
 import { clientErrorsRouter } from './clientErrors.routes.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
+import { requireFeature } from '../../middleware/entitlements.js';
 
 // /settings is covered by PATCH /organizations/me (Phase 5) — organization
 // settings live in Organization.settings (JSONB), so no separate resource
@@ -83,20 +84,20 @@ v1Router.use('/invoices', invoicesRouter);
 // at the v1 root for the same reason as buildings/units above.
 v1Router.use('/', generateInvoiceRouter);
 v1Router.use('/payments', paymentsRouter);
-v1Router.use('/expenses', expensesRouter);
-v1Router.use('/reports', reportsRouter);
-v1Router.use('/vendors', vendorsRouter);
-v1Router.use('/maintenance', maintenanceRouter);
-v1Router.use('/work-orders', workOrdersRouter);
-v1Router.use('/inspections', inspectionsRouter);
+v1Router.use('/expenses', requireFeature('expenses'), expensesRouter);
+v1Router.use('/reports', requireFeature('reports'), reportsRouter);
+v1Router.use('/vendors', requireFeature('maintenance'), vendorsRouter);
+v1Router.use('/maintenance', requireFeature('maintenance'), maintenanceRouter);
+v1Router.use('/work-orders', requireFeature('maintenance'), workOrdersRouter);
+v1Router.use('/inspections', requireFeature('inspections'), inspectionsRouter);
 v1Router.use('/notifications', notificationsRouter);
 v1Router.use('/dashboard', dashboardRouter);
-v1Router.use('/audit-logs', auditLogsRouter);
-v1Router.use('/audit-remarks', auditRemarksRouter);
+v1Router.use('/audit-logs', requireFeature('audit_logs'), auditLogsRouter);
+v1Router.use('/audit-remarks', requireFeature('audit_logs'), auditRemarksRouter);
 v1Router.use('/tenant-messages', tenantMessagesRouter);
 v1Router.use('/rentals', rentalsRouter);
-v1Router.use('/agents', agentsRouter);
-v1Router.use('/network', networkRouter);
-v1Router.use('/lands', landsRouter);
-v1Router.use('/deals', dealsRouter);
-v1Router.use('/referrals', referralsRouter);
+v1Router.use('/agents', requireFeature('agents_network'), agentsRouter);
+v1Router.use('/network', requireFeature('agents_network'), networkRouter);
+v1Router.use('/lands', requireFeature('lands_deals'), landsRouter);
+v1Router.use('/deals', requireFeature('lands_deals'), dealsRouter);
+v1Router.use('/referrals', requireFeature('agents_network'), referralsRouter);

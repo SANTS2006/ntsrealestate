@@ -252,6 +252,7 @@ model Organization {
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
+  subscription        TenantSubscription?
   users               User[]
   tenantRentals       TenantRental[]
   chatRooms           ChatRoom[]
@@ -1527,4 +1528,129 @@ model PlatformInquiry {
   @@index([status, createdAt])
   @@index([kind])
   @@map("platform_inquiries")
+}
+
+// ── Subscription plans, pricing and tenant subscriptions ─────────────────
+// Plans are never destructively edited once used: prices are versioned rows
+// (PlanPrice), a company's agreed price is copied onto its subscription, and a
+// plan with any subscription history can only be archived, never deleted.
+
+enum PlanStatus {
+  active
+  inactive
+  archived
+}
+
+enum BillingInterval {
+  monthly
+  annual
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  past_due
+  suspended
+  expired
+  cancelled
+}
+
+model SubscriptionPlan {
+  id             String     @id @default(uuid()) @db.Uuid
+  code           String     @unique
+  name           String
+  description    String?
+  status         PlanStatus @default(active)
+  currency       String     @default("SLE")
+  // null = unlimited
+  maxProperties  Int?       @map("max_properties")
+  maxUsers       Int?       @map("max_users")
+  trialEnabled   Boolean    @default(true) @map("trial_enabled")
+  trialDays      Int        @default(14) @map("trial_days")
+  // Keys from the feature catalog (server/src/constants/planFeatures.js)
+  features       String[]   @default([])
+  // Hidden plans can still be assigned by a platform admin
+  isPublic       Boolean    @default(true) @map("is_public")
+  archivedAt     DateTime?  @map("archived_at") @db.Timestamptz
+  createdById    String?    @map("created_by_id") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  prices         PlanPrice[]
+  subscriptions  TenantSubscription[]
+
+  @@index([status])
+  @@map("subscription_plans")
+}
+
+// One row per price change; the price in force is the newest row per
+// interval whose effective_from has passed. Rows are never updated or deleted.
+model PlanPrice {
+  id               String           @id @default(uuid()) @db.Uuid
+  planId           String           @map("plan_id") @db.Uuid
+  interval         BillingInterval
+  amount           Decimal          @db.Decimal(14, 2)
+  currency         String
+  effectiveFrom    DateTime         @map("effective_from") @db.Timestamptz
+  previousAmount   Decimal?         @map("previous_amount") @db.Decimal(14, 2)
+  previousCurrency String?          @map("previous_currency")
+  reason           String?
+  changedById      String?          @map("changed_by_id") @db.Uuid
+  changedByName    String           @map("changed_by_name")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  plan             SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId, interval, effectiveFrom])
+  @@map("plan_prices")
+}
+
+model TenantSubscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  organizationId     String             @unique @map("organization_id") @db.Uuid
+  planId             String             @map("plan_id") @db.Uuid
+  status             SubscriptionStatus @default(trialing)
+  interval           BillingInterval    @default(monthly)
+  // The price this company agreed to — copied from the plan when it
+  // subscribes, so later plan price changes never alter it silently.
+  priceAmount        Decimal            @map("price_amount") @db.Decimal(14, 2)
+  priceCurrency      String             @map("price_currency")
+  trialStartedAt     DateTime?          @map("trial_started_at") @db.Timestamptz
+  trialEndsAt        DateTime?          @map("trial_ends_at") @db.Timestamptz
+  currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz
+  currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz
+  cancelledAt        DateTime?          @map("cancelled_at") @db.Timestamptz
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan               SubscriptionPlan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+  events             SubscriptionEvent[]
+
+  @@index([planId, status])
+  @@index([status, trialEndsAt])
+  @@map("tenant_subscriptions")
+}
+
+// Append-only history of everything that happens to a subscription.
+model SubscriptionEvent {
+  id             String             @id @default(uuid()) @db.Uuid
+  subscriptionId String             @map("subscription_id") @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  type           String // trial_started | plan_assigned | plan_changed | plan_migrated | status_changed | trial_expired
+  fromPlanId     String?            @map("from_plan_id") @db.Uuid
+  toPlanId       String?            @map("to_plan_id") @db.Uuid
+  fromStatus     SubscriptionStatus? @map("from_status")
+  toStatus       SubscriptionStatus? @map("to_status")
+  details        Json?
+  reason         String?
+  actorId        String?            @map("actor_id") @db.Uuid
+  actorName      String             @map("actor_name")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  subscription   TenantSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("subscription_events")
 }

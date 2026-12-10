@@ -56,6 +56,7 @@ const AuditLogsPage = lazy(() => import('./pages/audit/AuditLogsPage.jsx'));
 const ReferralsPage = lazy(() => import('./pages/referrals/ReferralsPage.jsx'));
 const ChatPage = lazy(() => import('./pages/chat/ChatPage.jsx'));
 const PlatformAdminInquiriesPage = lazy(() => import('./pages/platformAdmin/PlatformAdminInquiriesPage.jsx'));
+const PlatformAdminPlansPage = lazy(() => import('./pages/platformAdmin/PlatformAdminPlansPage.jsx'));
 const PlatformAdminSupportPage = lazy(() => import('./pages/platformAdmin/PlatformAdminSupportPage.jsx'));
 const AgentsPage = lazy(() => import('./pages/agents/AgentsPage.jsx'));
 const PlatformAdminMaintenancePage = lazy(() => import('./pages/platformAdmin/PlatformAdminMaintenancePage.jsx'));
@@ -109,6 +110,7 @@ export default function App() {
                 <Route path="/platform-admin/organizations" element={<Suspense fallback={<LoadingState />}><PlatformAdminOrganizationsPage /></Suspense>} />
                 <Route path="/platform-admin/administrators" element={<Suspense fallback={<LoadingState />}><PlatformAdminAdministratorsPage /></Suspense>} />
                 <Route path="/platform-admin/inquiries" element={<Suspense fallback={<LoadingState />}><PlatformAdminInquiriesPage /></Suspense>} />
+                <Route path="/platform-admin/plans" element={<Suspense fallback={<LoadingState />}><PlatformAdminPlansPage /></Suspense>} />
                 <Route path="/platform-admin/support" element={<Suspense fallback={<LoadingState />}><PlatformAdminSupportPage /></Suspense>} />
                 <Route path="/platform-admin/maintenance" element={<Suspense fallback={<LoadingState />}><PlatformAdminMaintenancePage /></Suspense>} />
                 <Route path="/platform-admin/backups" element={<Suspense fallback={<LoadingState />}><PlatformAdminBackupsPage /></Suspense>} />

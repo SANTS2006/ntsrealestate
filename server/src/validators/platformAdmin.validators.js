@@ -22,6 +22,8 @@ export const createOrganizationSchema = z.object({
     adminEmail: email,
     primaryColor: hexColor,
     secondaryColor: hexColor,
+    planId: z.string().uuid().optional(),
+    interval: z.enum(['monthly', 'annual']).optional(),
   }).strict(),
 });
 

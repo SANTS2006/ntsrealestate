@@ -1,0 +1,85 @@
+// Pure subscription rules — no database, no clock of their own — so they can be
+// tested exhaustively and reused by every service.
+
+export const DEFAULT_TRIAL_DAYS = 14;
+
+// What a company may do when it has no subscription at all (every company that
+// existed before plans were introduced): everything, unlimited.
+export const UNLIMITED = Object.freeze({ maxProperties: null, maxUsers: null, features: null });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function addDays(date, days) {
+  return new Date(date.getTime() + days * DAY_MS);
+}
+
+// Calendar-aware: Jan 31 + 1 month = Feb 28/29, never skipping into March.
+export function addMonths(date, months) {
+  const d = new Date(date.getTime());
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, lastDay));
+  return d;
+}
+
+export function periodEnd(start, interval) {
+  return addMonths(start, interval === 'annual' ? 12 : 1);
+}
+
+// The price in force: the newest row for the interval whose effective date has
+// passed. Future-dated rows are scheduled, not current. Returns null if none.
+export function effectivePrice(prices, interval, now = new Date()) {
+  const current = prices
+    .filter((p) => p.interval === interval && new Date(p.effectiveFrom) <= now)
+    .sort((a, b) => new Date(b.effectiveFrom) - new Date(a.effectiveFrom) || new Date(b.createdAt) - new Date(a.createdAt));
+  return current[0] ?? null;
+}
+
+export function scheduledPrices(prices, now = new Date()) {
+  return prices.filter((p) => new Date(p.effectiveFrom) > now);
+}
+
+// Would adding `adding` more of a resource go past the limit? (null = unlimited)
+export function exceedsLimit(used, limit, adding = 1) {
+  return limit !== null && limit !== undefined && used + adding > limit;
+}
+
+export function featureAllowed(features, key) {
+  return features === null || features === undefined || features.includes(key);
+}
+
+const TRANSITIONS = {
+  trialing: ['active', 'expired', 'cancelled', 'suspended', 'past_due'],
+  active: ['past_due', 'suspended', 'cancelled', 'expired'],
+  past_due: ['active', 'suspended', 'cancelled', 'expired'],
+  suspended: ['active', 'cancelled', 'expired'],
+  expired: ['active', 'cancelled'],
+  cancelled: ['active'],
+};
+
+export function canTransition(from, to) {
+  return (TRANSITIONS[from] ?? []).includes(to);
+}
+
+// A change is "restrictive" if it could take something away from existing
+// subscribers: a lower limit, or a removed feature.
+export function restrictiveChanges(before, after) {
+  const changes = [];
+  for (const [field, label] of [['maxProperties', 'property limit'], ['maxUsers', 'user limit']]) {
+    const a = before[field], b = after[field];
+    const lowered = b !== null && b !== undefined && (a === null || a === undefined || b < a);
+    if (lowered) changes.push(`${label} lowered to ${b}`);
+  }
+  const removed = (before.features ?? []).filter((f) => !(after.features ?? []).includes(f));
+  if (removed.length) changes.push(`features removed: ${removed.join(', ')}`);
+  return changes;
+}
+
+export function featureDiff(fromFeatures, toFeatures) {
+  return {
+    added: toFeatures.filter((f) => !fromFeatures.includes(f)),
+    removed: fromFeatures.filter((f) => !toFeatures.includes(f)),
+  };
+}

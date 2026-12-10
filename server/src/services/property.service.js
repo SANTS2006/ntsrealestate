@@ -1,4 +1,5 @@
 import { AppError } from '../utils/AppError.js';
+import { assertWithinLimit } from './subscription.service.js';
 import { offerData } from './unit.service.js';
 import { buildPaginationMeta } from '../utils/pagination.js';
 import {
@@ -158,6 +159,7 @@ async function resolvePropertyOwnerId(organizationId, body, actingUser) {
 }
 
 export async function createPropertyRecord(organizationId, body, actingUser, req) {
+  await assertWithinLimit(organizationId, 'properties');
   const ownerId = await resolvePropertyOwnerId(organizationId, body, actingUser);
   const structureType = body.structureType ?? 'buildings_units';
   const property = await prisma.$transaction(async (tx) => {

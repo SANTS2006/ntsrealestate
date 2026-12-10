@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { assertWithinLimit } from './subscription.service.js';
 import { ensureRoleProfile } from './roleProfile.service.js';
 import { AppError } from '../utils/AppError.js';
 import { serializeUser } from '../utils/serializers.js';
@@ -50,6 +51,9 @@ export async function inviteUser({ organizationId, invitedBy, firstName, lastNam
   const existing = await findUserByEmailGlobal(email);
   if (existing) throw AppError.conflict('A user with this email already exists.');
 
+  // Tenants (renters) are customers, not seats; everyone else counts towards the plan's user limit.
+  if (roleName !== 'tenant') await assertWithinLimit(organizationId, 'users');
+
   const role = await findRoleByName(organizationId, roleName);
   if (!role) throw AppError.badRequest(`Role "${roleName}" does not exist in this organization.`);
 
@@ -87,6 +91,12 @@ export async function updateUserStatus(targetUserId, organizationId, status, act
 
   const target = await findUserById(targetUserId, organizationId);
   if (!target) throw AppError.notFound('User not found.');
+
+  // Re-activating a deactivated person takes a seat again (pending people already hold one).
+  if (status === 'active' && target.status === 'inactive') {
+    const roles = await roleNamesFor(target.id);
+    if (roles.some((r) => r !== 'tenant')) await assertWithinLimit(organizationId, 'users');
+  }
 
   const result = await setUserStatus(targetUserId, organizationId, status);
   if (result.count === 0) throw AppError.notFound('User not found.');

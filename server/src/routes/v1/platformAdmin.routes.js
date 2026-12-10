@@ -8,6 +8,11 @@ import * as platformAdminController from '../../controllers/platformAdmin.contro
 import { mfaChallengeSchema, mfaConfirmSchema, mfaDisableSchema } from '../../validators/auth.validators.js';
 import * as backupController from '../../controllers/backup.controller.js';
 import * as platformInquiryController from '../../controllers/platformInquiry.controller.js';
+import * as planController from '../../controllers/plan.controller.js';
+import {
+  listPlansSchema, createPlanSchema, planIdSchema, updatePlanSchema, changePriceSchema, planStatusSchema,
+  migrationPreviewSchema, migrateSchema, assignPlanSchema, subscriptionStatusSchema,
+} from '../../validators/plan.validators.js';
 import { listPlatformInquiriesSchema, updatePlatformInquirySchema, inquiryIdParamSchema } from '../../validators/platformInquiry.validators.js';
 import { listBackupsSchema, listRestoresSchema, backupIdSchema, policySchema, prepareRestoreSchema, startRestoreSchema } from '../../validators/backup.validators.js';
 import {
@@ -17,6 +22,24 @@ import {
 } from '../../validators/platformAdmin.validators.js';
 
 export const platformAdminRouter = Router();
+
+// Subscription plans, pricing and company subscriptions. Static paths first so ":id" never swallows them.
+const admin = authenticatePlatformAdmin;
+platformAdminRouter.get('/plans/features', admin, planController.features);
+platformAdminRouter.get('/plans/analytics', admin, planController.analytics);
+platformAdminRouter.get('/plans', admin, validate(listPlansSchema), planController.list);
+platformAdminRouter.post('/plans', admin, csrfProtection, validate(createPlanSchema), planController.create);
+platformAdminRouter.get('/plans/:id', admin, validate(planIdSchema), planController.get);
+platformAdminRouter.patch('/plans/:id', admin, csrfProtection, validate(updatePlanSchema), planController.update);
+platformAdminRouter.delete('/plans/:id', admin, csrfProtection, validate(planIdSchema), planController.remove);
+platformAdminRouter.post('/plans/:id/prices', admin, csrfProtection, validate(changePriceSchema), planController.changePrice);
+platformAdminRouter.post('/plans/:id/status', admin, csrfProtection, validate(planStatusSchema), planController.setStatus);
+platformAdminRouter.get('/plans/:id/subscribers', admin, validate(planIdSchema), planController.subscribers);
+platformAdminRouter.get('/plans/:id/migration-preview', admin, validate(migrationPreviewSchema), planController.migrationPreview);
+platformAdminRouter.post('/plans/:id/migrate', admin, csrfProtection, validate(migrateSchema), planController.migrate);
+platformAdminRouter.get('/organizations/:id/subscription', admin, validate(planIdSchema), planController.getSubscription);
+platformAdminRouter.put('/organizations/:id/subscription', admin, csrfProtection, validate(assignPlanSchema), planController.assignPlan);
+platformAdminRouter.patch('/organizations/:id/subscription/status', admin, csrfProtection, validate(subscriptionStatusSchema), planController.setSubscriptionStatus);
 
 platformAdminRouter.post('/auth/login', authRateLimiter(), csrfProtection, validate(platformAdminLoginSchema), platformAdminController.login);
 platformAdminRouter.get('/auth/config', platformAdminController.authConfig);
