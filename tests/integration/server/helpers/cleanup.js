@@ -18,6 +18,11 @@ import { destroyCloudinaryAsset } from '../../../../server/src/integrations/clou
 export async function deleteTestOrganization(organizationId) {
   if (!organizationId) return;
 
+  // Subscription billing is append-only (restrict foreign keys), so it goes first.
+  await prisma.subscriptionPayment.deleteMany({ where: { organizationId } });
+  await prisma.subscriptionInvoice.deleteMany({ where: { organizationId } });
+  await prisma.subscriptionEvent.deleteMany({ where: { organizationId } });
+  await prisma.organizationStatusHistory.deleteMany({ where: { organizationId } });
   await prisma.payment.deleteMany({ where: { organizationId } });
   await prisma.invoice.deleteMany({ where: { organizationId } });
   await prisma.workOrder.deleteMany({ where: { organizationId } });
