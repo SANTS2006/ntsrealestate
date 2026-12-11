@@ -1628,6 +1628,9 @@ model TenantSubscription {
   currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz
   currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz
   cancelledAt        DateTime?          @map("cancelled_at") @db.Timestamptz
+  // A change (downgrade, or a different billing interval) that takes effect at the next renewal.
+  pendingPlanId      String?            @map("pending_plan_id") @db.Uuid
+  pendingInterval    BillingInterval?   @map("pending_interval")
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1692,6 +1695,9 @@ model SubscriptionInvoice {
   amount         Decimal                   @db.Decimal(14, 2)
   currency       String
   status         SubscriptionInvoiceStatus @default(open)
+  // 'renewal' or 'upgrade'. Paying an invoice with a target plan switches the company to that plan.
+  kind           String                    @default("renewal")
+  targetPlanId   String?                   @map("target_plan_id") @db.Uuid
   periodStart    DateTime                  @map("period_start") @db.Timestamptz
   periodEnd      DateTime                  @map("period_end") @db.Timestamptz
   dueDate        DateTime                  @map("due_date") @db.Timestamptz

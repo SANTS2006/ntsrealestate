@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  addDays, addMonths, periodEnd, effectivePrice, scheduledPrices, exceedsLimit, featureAllowed, canTransition, restrictiveChanges, featureDiff, isAccessBlocked, nextInvoicePeriod, PAYMENT_REACTIVATES,
+  addDays, addMonths, periodEnd, effectivePrice, scheduledPrices, exceedsLimit, featureAllowed, canTransition, restrictiveChanges, featureDiff, isAccessBlocked, nextInvoicePeriod, PAYMENT_REACTIVATES, prorate, classifyChange,
 } from '../../../server/src/services/subscription/planRules.js';
 import { createPlanSchema, changePriceSchema } from '../../../server/src/validators/plan.validators.js';
 
@@ -125,5 +125,35 @@ describe('invoice periods', () => {
     expect(PAYMENT_REACTIVATES).toEqual(expect.arrayContaining(['trialing', 'past_due', 'expired']));
     expect(PAYMENT_REACTIVATES).not.toContain('suspended');
     expect(PAYMENT_REACTIVATES).not.toContain('cancelled');
+  });
+});
+
+describe('proration', () => {
+  const base = { periodStart: d('2026-01-01'), periodEnd: d('2026-01-31'), oldAmount: 100, newAmount: 400 };
+  it('charges only the difference for the time left', () => {
+    const half = prorate({ ...base, now: d('2026-01-16') });
+    expect(half.fraction).toBe(0.5);
+    expect([half.credit, half.charge, half.net]).toEqual([50, 200, 150]);
+  });
+  it('charges the full difference at the start and nothing at the end', () => {
+    expect(prorate({ ...base, now: d('2026-01-01') }).net).toBe(300);
+    expect(prorate({ ...base, now: d('2026-01-31') }).net).toBe(0);
+    expect(prorate({ ...base, now: d('2026-03-01') }).net).toBe(0);
+  });
+  it('rounds to cents', () => {
+    const r = prorate({ periodStart: d('2026-01-01'), periodEnd: d('2026-01-04'), now: d('2026-01-02'), oldAmount: 10, newAmount: 20 });
+    expect(r.credit).toBe(6.67);
+    expect(r.charge).toBe(13.33);
+  });
+});
+
+describe('plan change classification', () => {
+  const cur = { planId: 'a', interval: 'monthly', amount: 100 };
+  it('recognises no change, trial changes, upgrades and scheduled changes', () => {
+    expect(classifyChange({ status: 'active', current: cur, next: { ...cur } })).toBe('none');
+    expect(classifyChange({ status: 'trialing', current: cur, next: { planId: 'b', interval: 'monthly', amount: 500 } })).toBe('trial');
+    expect(classifyChange({ status: 'active', current: cur, next: { planId: 'b', interval: 'monthly', amount: 500 } })).toBe('upgrade');
+    expect(classifyChange({ status: 'active', current: cur, next: { planId: 'b', interval: 'monthly', amount: 50 } })).toBe('scheduled');
+    expect(classifyChange({ status: 'active', current: cur, next: { planId: 'a', interval: 'annual', amount: 1000 } })).toBe('scheduled');
   });
 });

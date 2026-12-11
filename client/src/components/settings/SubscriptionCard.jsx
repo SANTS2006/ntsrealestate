@@ -5,13 +5,23 @@ import { Badge } from '../ui/Badge.jsx';
 import { LoadingState } from '../ui/Spinner.jsx';
 import { apiClient } from '../../api/client.js';
 import { BillingInvoices } from './BillingInvoices.jsx';
+import { PlanChanger } from './PlanChanger.jsx';
+import { hasPermission } from '../../config/capabilities.js';
 import { money, dateFmt, SUB_TONE, statusLabel, UsageBar } from '../platformAdmin/planUi.jsx';
+
+// What the company's own administrators can do about their plan (the server checks every call).
+const tenantPlanApi = {
+  plans: () => apiClient.get('/billing/plans').then((r) => r.data.plans),
+  preview: (planId, interval) => apiClient.get('/billing/change-preview', { params: { planId, interval } }).then((r) => r.data),
+  request: (planId, interval) => apiClient.post('/billing/change', { planId, interval }).then((r) => r.data),
+};
 
 // The company's own view of its plan: what it is on, what it has used and what it can still add.
 export function SubscriptionCard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  useEffect(() => { apiClient.get('/organizations/me/subscription').then((r) => setData(r.data)).catch((e) => setError(e.message)); }, []);
+  const reload = () => apiClient.get('/organizations/me/subscription').then((r) => setData(r.data)).catch((e) => setError(e.message));
+  useEffect(() => { reload(); }, []);
 
   if (error) return <Alert variant="error">{error}</Alert>;
   if (!data) return <LoadingState label="Loading subscription…" />;
@@ -40,6 +50,7 @@ export function SubscriptionCard() {
               <UsageBar label="Properties" used={sub.usage.properties} limit={sub.plan.maxProperties} />
               <UsageBar label="Users" used={sub.usage.users} limit={sub.plan.maxUsers} />
             </div>
+            {hasPermission('organizations:update') && <PlanChanger api={tenantPlanApi} onChanged={reload} />}
             <div><h3 className="mb-2 text-sm font-semibold text-slate-900 dark:text-slate-100">Invoices</h3><BillingInvoices /></div>
             {sub.currentPeriodEnd && sub.status !== 'trialing' && <p className="text-sm text-slate-500 dark:text-slate-400">Current period ends {dateFmt(sub.currentPeriodEnd)}.</p>}
           </>

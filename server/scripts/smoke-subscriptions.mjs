@@ -5,6 +5,7 @@ import * as plans from '../src/services/plan.service.js';
 import * as subs from '../src/services/subscription.service.js';
 import * as platformAdmin from '../src/services/platformAdmin.service.js';
 import * as data from '../src/services/dataManagement.service.js';
+import * as change from '../src/services/planChange.service.js';
 import * as billing from '../src/services/billing.service.js';
 import { getAccessState, invalidateAccess } from '../src/services/subscription/accessGate.js';
 
@@ -160,13 +161,42 @@ try {
   check('removals are listed with reason and admin', (await data.listRemovals({ page: 1, pageSize: 50, skip: 0, take: 50 })).removals.some((r) => r.recordId === owner.id && r.reason === 'Smoke archive'));
   await prisma.owner.updateMany({ where: { organizationId: orgId }, data: { status: 'inactive' } });
 
+  // 9f. plan changes: prorated upgrade, checked and scheduled downgrade
+  const planC = await plans.createPlan({ code: `smoke-c2-${tag}`, name: 'Smoke C2', currency: 'SLE', maxProperties: 10, maxUsers: 10, trialEnabled: false, trialDays: 14, features: ['reports', 'expenses'], isPublic: true, prices: { monthly: 500, annual: 5000 } }, actor);
+  planIds.push(planC.id);
+  const up = await change.previewPlanChange(orgId, planC.id, 'monthly');
+  check('preview: higher price on the same interval is an upgrade with a prorated amount', up.kind === 'upgrade' && up.amountDueNow > 0 && up.amountDueNow < 400 && up.proration.fraction > 0.9);
+  const upReq = await change.requestPlanChange(orgId, { planId: planC.id, interval: 'monthly' }, actor, { byPlatform: true });
+  const stillOld = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('upgrade creates an invoice and does not apply until paid', upReq.outcome === 'invoice' && stillOld.plan.id === b.id);
+  check('a second upgrade can’t be requested while one is unpaid', await throwsCode(() => change.requestPlanChange(orgId, { planId: planC.id, interval: 'monthly' }, actor, { byPlatform: true }), 409));
+  const periodBefore = stillOld.currentPeriodEnd;
+  await billing.recordPayment(upReq.invoiceId, { amount: upReq.amount, currency: 'SLE', method: 'mobile_money', reference: 'UPG-1' }, actor);
+  const upgraded = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('paying the upgrade switches the plan at the new price, period unchanged', upgraded.plan.id === planC.id && upgraded.price.amount === 500 && String(new Date(upgraded.currentPeriodEnd)) === String(new Date(periodBefore)));
+  const upPay = await prisma.subscriptionPayment.findFirst({ where: { organizationId: orgId, reference: 'UPG-1' } });
+  check('a payment that changed the plan can’t be reversed', await throwsCode(() => billing.reversePayment(upPay.id, 'nope', actor), 409));
+  const down = await change.previewPlanChange(orgId, a.id, 'monthly');
+  check('preview: moving to a plan with a lower limit is blocked while over it', down.kind === 'scheduled' && down.blocked === true && down.violations.some((v) => v.resource === 'properties'));
+  check('a blocked downgrade can’t be requested', await throwsCode(() => change.requestPlanChange(orgId, { planId: a.id, interval: 'monthly' }, actor, { byPlatform: false }), 409));
+  await prisma.property.updateMany({ where: { organizationId: orgId }, data: { status: 'archived' } });
+  const sched = await change.requestPlanChange(orgId, { planId: a.id, interval: 'monthly' }, actor, { byPlatform: false });
+  const pending = await prisma.tenantSubscription.findUnique({ where: { organizationId: orgId } });
+  check('downgrade within limits is scheduled for renewal, nothing changes yet', sched.outcome === 'scheduled' && pending.pendingPlanId === a.id && pending.planId === planC.id);
+  await prisma.tenantSubscription.update({ where: { organizationId: orgId }, data: { currentPeriodEnd: new Date(Date.now() + 2 * 86400000) } });
+  const renewal = await billing.generateInvoice(orgId, actor);
+  check('renewal invoice bills the scheduled plan', renewal.created && renewal.invoice.targetPlanId === a.id && Number(renewal.invoice.amount) === 150);
+  await billing.recordPayment(renewal.invoice.id, { amount: 150, currency: 'SLE', method: 'bank_transfer', reference: 'DOWN-1' }, actor);
+  const downgraded = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('paying the renewal applies the downgrade and clears the schedule', downgraded.plan.id === a.id && downgraded.price.amount === 150 && (await prisma.tenantSubscription.findUnique({ where: { organizationId: orgId } })).pendingPlanId === null);
+
   // 10. a plan that was never used can be deleted
   const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);
   await plans.deletePlan(c.id, actor);
   check('unused plan can be deleted', (await prisma.subscriptionPlan.findUnique({ where: { id: c.id } })) === null);
 
   const analytics = await plans.planAnalytics();
-  check('analytics reflects real rows', analytics.plans.some((p) => p.planId === b.id && p.subscribers === 1 && p.active === 1));
+  check('analytics reflects real rows', analytics.plans.some((p) => p.planId === a.id && p.subscribers === 1 && p.active === 1));
 } catch (err) {
   console.error('ERROR', err);
   results.push(false);

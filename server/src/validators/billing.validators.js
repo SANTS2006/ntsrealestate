@@ -28,3 +28,10 @@ export const recordPaymentSchema = z.object({
 
 export const voidInvoiceSchema = z.object({ params: id, body: z.object({ reason: z.string().trim().min(3, 'Give a reason.').max(300) }).strict() });
 export const reversePaymentSchema = voidInvoiceSchema;
+
+const interval = z.enum(['monthly', 'annual']);
+export const changePreviewSchema = z.object({ query: z.object({ planId: z.string().uuid(), interval }) });
+export const changePlanSchema = z.object({ body: z.object({ planId: z.string().uuid(), interval, allowOverLimit: z.boolean().optional() }).strict() });
+export const orgChangePreviewSchema = z.object({ params: id, query: z.object({ planId: z.string().uuid(), interval }) });
+export const orgChangePlanSchema = z.object({ params: id, body: z.object({ planId: z.string().uuid(), interval, allowOverLimit: z.boolean().optional() }).strict() });
+export const orgIdSchema = z.object({ params: id });

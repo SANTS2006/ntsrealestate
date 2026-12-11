@@ -12,7 +12,7 @@ import * as planController from '../../controllers/plan.controller.js';
 import * as billingController from '../../controllers/billing.controller.js';
 import * as dataController from '../../controllers/dataManagement.controller.js';
 import { listRecordsSchema, recordIdSchema, updateRecordSchema, archiveRecordSchema, listRemovalsSchema } from '../../validators/dataManagement.validators.js';
-import { analyticsSchema, listInvoicesSchema, listPaymentsSchema, generateInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, reversePaymentSchema } from '../../validators/billing.validators.js';
+import { orgChangePreviewSchema, orgChangePlanSchema, orgIdSchema, analyticsSchema, listInvoicesSchema, listPaymentsSchema, generateInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, reversePaymentSchema } from '../../validators/billing.validators.js';
 import {
   listPlansSchema, createPlanSchema, planIdSchema, updatePlanSchema, changePriceSchema, planStatusSchema,
   migrationPreviewSchema, migrateSchema, assignPlanSchema, subscriptionStatusSchema,
@@ -58,6 +58,9 @@ platformAdminRouter.post('/billing/invoices/:id/payments', can('billing:write'),
 platformAdminRouter.post('/billing/invoices/:id/void', can('billing:write'), csrfProtection, validate(voidInvoiceSchema), billingController.voidInvoice);
 platformAdminRouter.get('/billing/payments', can('billing:read'), validate(listPaymentsSchema), billingController.listPayments);
 platformAdminRouter.post('/billing/payments/:id/reverse', can('billing:write'), csrfProtection, validate(reversePaymentSchema), billingController.reversePayment);
+platformAdminRouter.get('/organizations/:id/subscription/change-preview', can('companies:read'), validate(orgChangePreviewSchema), billingController.orgChangePreview);
+platformAdminRouter.post('/organizations/:id/subscription/change', can('companies:write'), csrfProtection, validate(orgChangePlanSchema), billingController.orgChangePlan);
+platformAdminRouter.delete('/organizations/:id/subscription/pending', can('companies:write'), csrfProtection, validate(orgIdSchema), billingController.orgCancelPending);
 platformAdminRouter.get('/organizations/:id/subscription', can('companies:read'), validate(planIdSchema), planController.getSubscription);
 platformAdminRouter.put('/organizations/:id/subscription', can('companies:write'), csrfProtection, validate(assignPlanSchema), planController.assignPlan);
 platformAdminRouter.patch('/organizations/:id/subscription/status', can('companies:write'), csrfProtection, validate(subscriptionStatusSchema), planController.setSubscriptionStatus);

@@ -110,3 +110,28 @@ export function nextInvoicePeriod(sub, now = new Date()) {
 // Statuses a confirmed payment brings back to "active". A manually suspended or cancelled company is never
 // reactivated by a payment alone: that needs an explicit decision.
 export const PAYMENT_REACTIVATES = ['trialing', 'active', 'past_due', 'expired'];
+
+// ── Plan changes ──
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+// What changing plan mid-period costs. The unused part of the current price is credited, the new price is
+// charged for the same remaining time, and the difference is what is invoiced. Dates are exact (milliseconds).
+export function prorate({ periodStart, periodEnd: end, now, oldAmount, newAmount }) {
+  const total = new Date(end) - new Date(periodStart);
+  const remaining = Math.min(Math.max(new Date(end) - now, 0), Math.max(total, 0));
+  const fraction = total > 0 ? remaining / total : 0;
+  const credit = round2(oldAmount * fraction);
+  const charge = round2(newAmount * fraction);
+  return { fraction: round2(fraction * 10000) / 10000, credit, charge, net: round2(charge - credit) };
+}
+
+// 'none' = nothing changes; 'upgrade' = same billing interval and a higher price (takes effect once the extra is paid);
+// 'scheduled' = anything else (a downgrade, a different interval): takes effect at the next renewal;
+// 'trial' = still on the free trial, so it applies straight away.
+export function classifyChange({ status, current, next }) {
+  if (current.planId === next.planId && current.interval === next.interval) return 'none';
+  if (status === 'trialing') return 'trial';
+  if (current.interval === next.interval && next.amount > current.amount) return 'upgrade';
+  return 'scheduled';
+}

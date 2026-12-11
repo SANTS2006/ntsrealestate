@@ -5,7 +5,8 @@ import { buildPaginationMeta } from '../utils/pagination.js';
 import { platformAudit } from './platformAudit.service.js';
 import { invalidateAccess } from './subscription/accessGate.js';
 import { notifyCompanyAdmins, messages } from './subscriptionNotifications.js';
-import { addDays, periodEnd, nextInvoicePeriod, PAYMENT_REACTIVATES } from './subscription/planRules.js';
+import { addDays, periodEnd, nextInvoicePeriod, PAYMENT_REACTIVATES, effectivePrice, exceedsLimit, featureDiff, prorate, classifyChange } from './subscription/planRules.js';
+import { getUsage } from './subscription.service.js';
 
 const num = (d) => (d === null || d === undefined ? null : Number(d));
 const actorName = (a) => (a ? `${a.firstName ?? ''} ${a.lastName ?? ''}`.trim() || a.email : 'System');
@@ -15,7 +16,7 @@ const INVOICE_LEAD_DAYS = 7;
 export function serializeInvoice(i) {
   return {
     id: i.id, number: i.number, organizationId: i.organizationId, organization: i.organization ?? undefined, planName: i.planName, interval: i.interval,
-    amount: num(i.amount), currency: i.currency, status: i.status, periodStart: i.periodStart, periodEnd: i.periodEnd, dueDate: i.dueDate,
+    amount: num(i.amount), currency: i.currency, status: i.status, kind: i.kind, targetPlanId: i.targetPlanId, periodStart: i.periodStart, periodEnd: i.periodEnd, dueDate: i.dueDate,
     paidAt: i.paidAt, voidedAt: i.voidedAt, voidReason: i.voidReason, createdAt: i.createdAt,
     overdue: i.status === 'open' && new Date(i.dueDate) < new Date(),
     payments: i.payments?.map(serializePayment),
@@ -30,7 +31,7 @@ export function serializePayment(p) {
   };
 }
 
-async function nextNumber(db, now) {
+export async function nextNumber(db, now) {
   const year = now.getUTCFullYear();
   const count = await db.subscriptionInvoice.count({ where: { number: { startsWith: `INV-${year}-` } } });
   return `INV-${year}-${String(count + 1).padStart(6, '0')}`;
@@ -45,7 +46,22 @@ export async function generateInvoice(organizationId, actor = SYSTEM, req) {
   const sub = await prisma.tenantSubscription.findUnique({ where: { organizationId }, include: { plan: true, organization: { select: { name: true } } } });
   if (!sub) throw AppError.notFound('This company has no subscription.');
   if (['cancelled', 'suspended'].includes(sub.status)) throw AppError.conflict(`A ${sub.status} subscription can’t be invoiced. Reactivate it first.`);
-  const { periodStart, periodEnd: end, dueDate } = nextInvoicePeriod(sub, now);
+  // A change scheduled for the next renewal (a downgrade, or a different interval) is billed here, unless the
+  // company has since grown past the new plan's limits — then it stays as it is.
+  let target = null;
+  if (sub.pendingPlanId) {
+    const plan = await prisma.subscriptionPlan.findUnique({ where: { id: sub.pendingPlanId }, include: { prices: true } });
+    const price = plan && plan.status !== 'archived' ? effectivePrice(plan.prices, sub.pendingInterval ?? sub.interval, now) : null;
+    const usage = await getUsage(organizationId);
+    const fits = plan && !exceedsLimit(usage.properties, plan.maxProperties, 0) && !exceedsLimit(usage.users, plan.maxUsers, 0);
+    if (price && fits) target = { plan, price, interval: sub.pendingInterval ?? sub.interval };
+    else {
+      await prisma.tenantSubscription.update({ where: { id: sub.id }, data: { pendingPlanId: null, pendingInterval: null } });
+      await prisma.subscriptionEvent.create({ data: { subscriptionId: sub.id, organizationId, type: 'pending_change_dropped', toPlanId: sub.pendingPlanId, reason: 'The scheduled plan is no longer available or the company is over its limits', actorName: 'System' } });
+    }
+  }
+  const billed = target ? { ...sub, interval: target.interval } : sub;
+  const { periodStart, periodEnd: end, dueDate } = nextInvoicePeriod(billed, now);
 
   const existing = await prisma.subscriptionInvoice.findUnique({ where: { subscriptionId_periodStart: { subscriptionId: sub.id, periodStart } } });
   if (existing) return { invoice: existing, created: false };
@@ -54,8 +70,9 @@ export async function generateInvoice(organizationId, actor = SYSTEM, req) {
     try {
       const invoice = await prisma.subscriptionInvoice.create({
         data: {
-          number: await nextNumber(prisma, new Date(now.getTime() + attempt)), organizationId, subscriptionId: sub.id, planId: sub.planId, planName: sub.plan.name,
-          interval: sub.interval, amount: sub.priceAmount, currency: sub.priceCurrency, periodStart, periodEnd: end, dueDate,
+          number: await nextNumber(prisma, new Date(now.getTime() + attempt)), organizationId, subscriptionId: sub.id,
+          planId: target ? target.plan.id : sub.planId, planName: target ? target.plan.name : sub.plan.name, targetPlanId: target ? target.plan.id : null,
+          interval: target ? target.interval : sub.interval, amount: target ? target.price.amount : sub.priceAmount, currency: target ? target.price.currency : sub.priceCurrency, periodStart, periodEnd: end, dueDate,
           createdById: actor?.id ?? null, createdByName: actorName(actor),
         },
       });
@@ -119,10 +136,21 @@ export async function recordPayment(invoiceId, { amount, currency, method, refer
     const newEnd = stale ? periodEnd(now, invoice.interval) : invoice.periodEnd;
     const extend = !sub.currentPeriodEnd || newEnd > sub.currentPeriodEnd;
     const reactivate = PAYMENT_REACTIVATES.includes(sub.status);
+    // Paying an invoice that carries a target plan (an upgrade, or a scheduled change at renewal) switches the company
+    // to that plan, at the price in force when the invoice was issued.
+    let planSwitch = {};
+    if (invoice.targetPlanId) {
+      const plan = await tx.subscriptionPlan.findUnique({ where: { id: invoice.targetPlanId }, include: { prices: true } });
+      const price = plan ? effectivePrice(plan.prices, invoice.interval, invoice.createdAt) : null;
+      if (price) planSwitch = { planId: plan.id, interval: invoice.interval, priceAmount: price.amount, priceCurrency: price.currency, ...(sub.pendingPlanId === plan.id ? { pendingPlanId: null, pendingInterval: null } : {}) };
+    }
     await tx.tenantSubscription.update({
       where: { id: sub.id },
-      data: { ...(reactivate ? { status: 'active' } : {}), ...(extend ? { currentPeriodStart: newStart, currentPeriodEnd: newEnd } : {}) },
+      data: { ...(reactivate ? { status: 'active' } : {}), ...(extend ? { currentPeriodStart: newStart, currentPeriodEnd: newEnd } : {}), ...planSwitch },
     });
+    if (planSwitch.planId) {
+      await tx.subscriptionEvent.create({ data: { subscriptionId: sub.id, organizationId: invoice.organizationId, type: 'plan_changed', fromPlanId: sub.planId, toPlanId: planSwitch.planId, reason: `Applied on payment of ${invoice.number}`, details: { interval: invoice.interval, price: Number(planSwitch.priceAmount) }, actorId: actor?.id ?? null, actorName: actorName(actor) } });
+    }
     await tx.subscriptionEvent.create({
       data: {
         subscriptionId: sub.id, organizationId: invoice.organizationId, type: 'payment_confirmed', fromStatus: sub.status, toStatus: reactivate ? 'active' : sub.status,
@@ -149,6 +177,7 @@ export async function reversePayment(paymentId, reason, actor, req) {
     const claimed = await tx.subscriptionPayment.updateMany({ where: { id: paymentId, status: 'confirmed' }, data: { status: 'reversed', reversedAt: new Date(), reversalReason: reason } });
     if (claimed.count === 0) throw AppError.conflict('This payment has already been reversed.');
     const { invoice } = payment;
+    if (invoice.kind === 'upgrade' || invoice.targetPlanId) throw AppError.conflict('A payment that changed the company’s plan can’t be reversed here. Void the plan change by assigning the plan again.');
     await tx.subscriptionInvoice.update({ where: { id: invoice.id }, data: { status: 'open', paidAt: null } });
     const sub = invoice.subscription;
     let toStatus = sub.status;

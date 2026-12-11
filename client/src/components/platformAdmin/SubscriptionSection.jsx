@@ -4,6 +4,7 @@ import { Badge } from '../ui/Badge.jsx';
 import { Button } from '../ui/Button.jsx';
 import { LoadingState } from '../ui/Spinner.jsx';
 import { platformAdminApi } from '../../api/platformAdmin.js';
+import { PlanChanger } from '../settings/PlanChanger.jsx';
 import { fieldClass, Label, money, dateFmt, SUB_TONE, statusLabel, UsageBar } from './planUi.jsx';
 
 const NEXT_STATUS = {
@@ -11,6 +12,13 @@ const NEXT_STATUS = {
   suspended: ['active', 'cancelled'], expired: ['active', 'cancelled'], cancelled: ['active'],
 };
 const errorText = (err) => err.details?.over ? `${err.message} ${err.details.over.map((o) => `${o.resource}: ${o.used}/${o.limit}`).join(', ')}` : err.message;
+
+// The platform console's side of the shared plan-change screen, for one company.
+const changerApi = (orgId) => ({
+  plans: () => platformAdminApi.listPlans({ status: 'active' }).then((r) => r.data),
+  preview: (planId, interval) => platformAdminApi.orgChangePreview(orgId, planId, interval).then((r) => r.data),
+  request: (planId, interval, allowOverLimit) => platformAdminApi.orgChangePlan(orgId, { planId, interval, allowOverLimit }).then((r) => r.data),
+});
 
 // A company's subscription inside its detail dialog: plan, status, usage — and the controls to change them.
 export function SubscriptionSection({ orgId }) {
@@ -64,6 +72,10 @@ export function SubscriptionSection({ orgId }) {
         <Button disabled={!pick.planId} loading={busy} onClick={() => run(() => platformAdminApi.assignPlan(orgId, { planId: pick.planId, interval: pick.interval, allowOverLimit: pick.allowOverLimit }), 'Subscription updated.')}>{sub ? 'Change' : 'Assign'}</Button>
       </div>
       {sub && <label className="mt-2 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400"><input type="checkbox" checked={pick.allowOverLimit} onChange={(e) => setPick({ ...pick, allowOverLimit: e.target.checked })} /> Allow even if the company is over the new plan’s limits</label>}
+
+      {sub && ['trialing', 'active', 'past_due'].includes(sub.status) && (
+        <div className="mt-5"><PlanChanger canOverride api={changerApi(orgId)} onChanged={load} /></div>
+      )}
 
       {sub && !['cancelled', 'suspended'].includes(sub.status) && (
         <div className="mt-4">

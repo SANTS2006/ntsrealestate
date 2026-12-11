@@ -2,6 +2,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { parsePagination } from '../utils/pagination.js';
 import * as billing from '../services/billing.service.js';
+import * as change from '../services/planChange.service.js';
 import { getPlatformAnalytics } from '../services/platformAnalytics.service.js';
 
 const as = (req) => req.platformAdmin;
@@ -38,3 +39,16 @@ export const myPayments = asyncHandler(async (req, res) => {
   const r = await billing.listPayments({ ...page(req), organizationId: req.user.organizationId });
   sendSuccess(res, { data: r.payments, meta: r.meta });
 });
+
+// ── Plan changes ──
+
+export const availablePlans = asyncHandler(async (req, res) => sendSuccess(res, { data: await change.listAvailablePlans(req.user.organizationId) }));
+export const myChangePreview = asyncHandler(async (req, res) => sendSuccess(res, { data: await change.previewPlanChange(req.user.organizationId, req.query.planId, req.query.interval, { publicOnly: true }) }));
+export const myChangePlan = asyncHandler(async (req, res) => sendSuccess(res, {
+  data: await change.requestPlanChange(req.user.organizationId, req.body, { id: req.user.id, firstName: 'Company', lastName: 'administrator', email: 'company-admin' }, { publicOnly: true, req }), message: 'Plan change requested.',
+}));
+export const myCancelPending = asyncHandler(async (req, res) => sendSuccess(res, { data: await change.cancelPendingChange(req.user.organizationId, null), message: 'Scheduled change cancelled.' }));
+
+export const orgChangePreview = asyncHandler(async (req, res) => sendSuccess(res, { data: await change.previewPlanChange(req.params.id, req.query.planId, req.query.interval) }));
+export const orgChangePlan = asyncHandler(async (req, res) => sendSuccess(res, { data: await change.requestPlanChange(req.params.id, req.body, as(req), { byPlatform: true, req }), message: 'Plan change requested.' }));
+export const orgCancelPending = asyncHandler(async (req, res) => sendSuccess(res, { data: await change.cancelPendingChange(req.params.id, as(req)), message: 'Scheduled change cancelled.' }));
