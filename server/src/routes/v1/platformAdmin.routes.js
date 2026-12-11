@@ -11,6 +11,8 @@ import * as platformInquiryController from '../../controllers/platformInquiry.co
 import * as planController from '../../controllers/plan.controller.js';
 import * as billingController from '../../controllers/billing.controller.js';
 import * as dataController from '../../controllers/dataManagement.controller.js';
+import * as withdrawalController from '../../controllers/withdrawal.controller.js';
+import { requestWithdrawalSchema, listWithdrawalsSchema, withdrawalIdSchema } from '../../validators/withdrawal.validators.js';
 import { listRecordsSchema, recordIdSchema, updateRecordSchema, archiveRecordSchema, listRemovalsSchema } from '../../validators/dataManagement.validators.js';
 import { orgChangePreviewSchema, orgChangePlanSchema, orgIdSchema, analyticsSchema, listInvoicesSchema, listPaymentsSchema, generateInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, reversePaymentSchema } from '../../validators/billing.validators.js';
 import {
@@ -51,6 +53,12 @@ platformAdminRouter.get('/data/:module/:id', can('data:read'), validate(recordId
 platformAdminRouter.patch('/data/:module/:id', can('data:write'), csrfProtection, validate(updateRecordSchema), dataController.update);
 platformAdminRouter.post('/data/:module/:id/archive', can('data:delete'), csrfProtection, validate(archiveRecordSchema), dataController.archive);
 platformAdminRouter.post('/data/:module/:id/restore', can('data:delete'), csrfProtection, validate(archiveRecordSchema), dataController.restore);
+// Paying out the platform's own revenue. Needs the withdrawals permission (super administrator and finance only).
+platformAdminRouter.get('/withdrawals/overview', can('withdrawals:manage'), withdrawalController.overview);
+platformAdminRouter.get('/withdrawals/export', can('withdrawals:manage'), withdrawalController.exportCsv);
+platformAdminRouter.get('/withdrawals', can('withdrawals:manage'), validate(listWithdrawalsSchema), withdrawalController.list);
+platformAdminRouter.post('/withdrawals', can('withdrawals:manage'), csrfProtection, authRateLimiter(10), validate(requestWithdrawalSchema), withdrawalController.create);
+platformAdminRouter.post('/withdrawals/:id/sync', can('withdrawals:manage'), csrfProtection, validate(withdrawalIdSchema), withdrawalController.sync);
 platformAdminRouter.get('/analytics', can('analytics:read'), validate(analyticsSchema), billingController.analytics);
 platformAdminRouter.get('/billing/invoices', can('billing:read'), validate(listInvoicesSchema), billingController.listInvoices);
 platformAdminRouter.post('/billing/invoices', can('billing:write'), csrfProtection, validate(generateInvoiceSchema), billingController.generateInvoice);

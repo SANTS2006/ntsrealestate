@@ -62,4 +62,9 @@ export const getCheckoutSession = (id, opts) => call('GET', `/v1/checkout-sessio
 // Only used to read the platform account's balance for display. Moving money out is deliberately not built.
 export const getFinancialAccountBalance = (id, opts) => call('GET', `/v1/financial-accounts/${encodeURIComponent(id)}?withBalance=true`, opts);
 
+// Sends money out of the platform's own Monime account. The idempotency key makes a retry safe: Monime returns the
+// original result instead of paying twice, as long as the body is identical.
+export const createPayout = (body, idempotencyKey, opts) => call('POST', '/v1/payouts', { ...opts, body, idempotencyKey });
+export const getPayout = (id, opts) => call('GET', `/v1/payouts/${encodeURIComponent(id)}`, opts);
+
 export const newIdempotencyKey = () => randomUUID();

@@ -6,6 +6,7 @@ import { appBaseUrl } from '../utils/appUrl.js';
 import { verifyMonimeSignature } from '../integrations/monime/signature.js';
 import { createCheckoutSession, getCheckoutSession, fromMinorUnits, monimeConfigured } from '../integrations/monime/client.js';
 import { recordPayment } from './billing.service.js';
+import { confirmPayout } from './platformWithdrawal.service.js';
 
 const MONIME = { id: null, firstName: 'Monime', lastName: 'online payment', email: 'monime' };
 const RECHECK_AFTER_MS = 2 * 60 * 1000;
@@ -76,6 +77,8 @@ export async function handleMonimeWebhook({ rawBody, signatureHeader, secret = e
   try { event = JSON.parse(rawBody.toString('utf8')); } catch { throw AppError.badRequest('Malformed webhook body.'); }
   const name = event?.event?.name;
   const sessionId = event?.object?.id ?? event?.data?.id;
+  // Payout events concern withdrawals, not invoices; they too are only a prompt to read the payout back from Monime.
+  if (sessionId && (name === 'payout.completed' || name === 'payout.failed')) return confirmPayout(sessionId, opts);
   if (!sessionId || !['checkout_session.completed', 'checkout_session.cancelled', 'checkout_session.expired'].includes(name)) return { handled: false, reason: 'ignored event' };
   return confirmSession(sessionId, opts);
 }

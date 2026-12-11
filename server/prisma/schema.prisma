@@ -1788,3 +1788,30 @@ model OnlinePaymentSession {
   @@index([invoiceId])
   @@map("online_payment_sessions")
 }
+
+// Money paid out of the platform's own Monime account (subscription revenue) to a bank, mobile-money or wallet
+// destination. Rows are never deleted. While a withdrawal is requested/processing its amount is reserved, so the
+// balance can't be overdrawn by simultaneous requests.
+model PlatformWithdrawal {
+  id               String    @id @default(uuid()) @db.Uuid
+  amount           Decimal   @db.Decimal(14, 2)
+  currency         String
+  // { type: bank|momo|wallet, providerId, accountNumber|phoneNumber|walletId }
+  destination      Json
+  // requested | processing | completed | failed | needs_review
+  status           String    @default("requested")
+  idempotencyKey   String    @unique @map("idempotency_key")
+  monimePayoutId   String?   @unique @map("monime_payout_id")
+  failureCode      String?   @map("failure_code")
+  failureMessage   String?   @map("failure_message")
+  fees             Json?
+  requestedById    String?   @map("requested_by_id") @db.Uuid
+  requestedByName  String    @map("requested_by_name")
+  lastCheckedAt    DateTime? @map("last_checked_at") @db.Timestamptz
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([status, createdAt])
+  @@map("platform_withdrawals")
+}

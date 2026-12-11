@@ -8,7 +8,7 @@ export const PLATFORM_ROLE_LABELS = {
 
 const ALL = [
   'companies:read', 'companies:write', 'companies:delete', 'plans:read', 'plans:write', 'billing:read', 'billing:write',
-  'data:read', 'data:write', 'data:delete', 'analytics:read', 'inquiries:manage', 'audit:read', 'admins:manage', 'system:manage',
+  'data:read', 'data:write', 'data:delete', 'analytics:read', 'inquiries:manage', 'audit:read', 'admins:manage', 'system:manage', 'withdrawals:manage',
 ];
 
 export const ROLE_PERMISSIONS = {
@@ -17,8 +17,8 @@ export const ROLE_PERMISSIONS = {
   admin: ['companies:read', 'companies:write', 'companies:delete', 'plans:read', 'plans:write', 'billing:read', 'data:read', 'data:write', 'data:delete', 'analytics:read', 'inquiries:manage', 'audit:read'],
   // Looks things up and answers enquiries; changes nothing.
   support: ['companies:read', 'plans:read', 'billing:read', 'data:read', 'analytics:read', 'inquiries:manage', 'audit:read'],
-  // Records and reverses payments; no access to tenant data.
-  finance: ['companies:read', 'plans:read', 'billing:read', 'billing:write', 'analytics:read', 'audit:read'],
+  // Records and reverses payments and manages withdrawals; no access to tenant data.
+  finance: ['companies:read', 'plans:read', 'billing:read', 'billing:write', 'withdrawals:manage', 'analytics:read', 'audit:read'],
 };
 
 export const permissionsFor = (role) => ROLE_PERMISSIONS[role] ?? [];
