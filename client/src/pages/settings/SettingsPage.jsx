@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
-import { UserCircle, Building2, LogOut, Share2, CreditCard } from 'lucide-react';
+import { UserCircle, Building2, LogOut, Share2, CreditCard, Banknote } from 'lucide-react';
 import { Card, CardHeader, CardBody } from '../../components/ui/Card.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Alert } from '../../components/ui/Alert.jsx';
 import { ChangePasswordForm } from '../../components/settings/ChangePasswordForm.jsx';
+import { BusinessFunds } from '../../components/settings/BusinessFunds.jsx';
 import { MfaSection } from '../../components/settings/MfaSection.jsx';
 import { OrganizationForm } from '../../components/settings/OrganizationForm.jsx';
 import { ProfilePictureCard } from '../../components/settings/ProfilePictureCard.jsx';
@@ -92,6 +93,7 @@ export default function SettingsPage() {
     { id: 'account', label: 'Account', icon: UserCircle },
     ...(canViewOrg ? [{ id: 'organization', label: 'Organization', icon: Building2 }] : []),
     ...(canViewOrg ? [{ id: 'subscription', label: 'Subscription', icon: CreditCard }] : []),
+    ...(canManageOrg && roles.includes('administrator') ? [{ id: 'funds', label: 'Business funds', icon: Banknote }] : []),
     ...(canManageOrg ? [{ id: 'share', label: 'Share & QR', icon: Share2 }] : []),
   ];
 
@@ -119,6 +121,7 @@ export default function SettingsPage() {
       {tab === 'account' && <AccountTab />}
       {tab === 'organization' && canViewOrg && <OrganizationForm canManage={canManageOrg} />}
       {tab === 'subscription' && canViewOrg && <SubscriptionCard />}
+      {tab === 'funds' && canManageOrg && <BusinessFunds />}
       {tab === 'share' && canManageOrg && <ShareSystemCard />}
     </div>
   );

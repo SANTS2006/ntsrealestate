@@ -260,6 +260,7 @@ model Organization {
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   subscription        TenantSubscription?
+  monimeConnection    CompanyMonimeConnection?
   users               User[]
   tenantRentals       TenantRental[]
   chatRooms           ChatRoom[]
@@ -1814,4 +1815,58 @@ model PlatformWithdrawal {
 
   @@index([status, createdAt])
   @@map("platform_withdrawals")
+}
+
+// ── Company business funds (each company's own Monime account) ───────────
+// A company connects its OWN Monime Space so it can see its balance and withdraw its own money. The access token
+// (and optional webhook secret) are stored encrypted (AES-256-GCM) and are never returned by any API. A Space can be
+// connected to one company only, and never the platform's own.
+model CompanyMonimeConnection {
+  id                 String       @id @default(uuid()) @db.Uuid
+  organizationId     String       @unique @map("organization_id") @db.Uuid
+  spaceId            String       @unique @map("space_id")
+  financialAccountId String       @map("financial_account_id")
+  accessTokenEnc     String       @map("access_token_enc")
+  webhookSecretEnc   String?      @map("webhook_secret_enc")
+  // Last four characters of the token, to recognise it. Not a secret on its own.
+  tokenHint          String       @map("token_hint")
+  // connected | error
+  status             String       @default("connected")
+  lastVerifiedAt     DateTime?    @map("last_verified_at") @db.Timestamptz
+  lastError          String?      @map("last_error")
+  updatedById        String?      @map("updated_by_id") @db.Uuid
+  updatedByName      String       @map("updated_by_name")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("company_monime_connections")
+}
+
+// Money a company paid out of its own Monime account. Same safeguards as platform withdrawals, scoped to one company.
+model CompanyWithdrawal {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  amount          Decimal   @db.Decimal(14, 2)
+  currency        String
+  destination     Json
+  // requested | processing | completed | failed | needs_review
+  status          String    @default("requested")
+  idempotencyKey  String    @unique @map("idempotency_key")
+  monimePayoutId  String?   @map("monime_payout_id")
+  failureCode     String?   @map("failure_code")
+  failureMessage  String?   @map("failure_message")
+  fees            Json?
+  requestedById   String?   @map("requested_by_id") @db.Uuid
+  requestedByName String    @map("requested_by_name")
+  lastCheckedAt   DateTime? @map("last_checked_at") @db.Timestamptz
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([organizationId, monimePayoutId])
+  @@index([organizationId, status])
+  @@index([status, createdAt])
+  @@map("company_withdrawals")
 }

@@ -4,6 +4,7 @@ import { expireTrials } from '../subscription.service.js';
 import { generateDueInvoices, markOverdue, sendReminders } from '../billing.service.js';
 import { reconcileOnlinePayments } from '../onlinePayment.service.js';
 import { reconcileWithdrawals } from '../platformWithdrawal.service.js';
+import { reconcileCompanyWithdrawals } from '../companyFunds.service.js';
 
 const TICK_MS = 60 * 60 * 1000; // hourly
 let timer = null;
@@ -12,7 +13,7 @@ let running = false;
 async function tick() {
   if (running) return;
   running = true;
-  try { await expireTrials(); await generateDueInvoices(); await markOverdue(); await sendReminders(); await reconcileOnlinePayments(); await reconcileWithdrawals(); } catch (err) { logger.error({ err }, 'subscription scheduler tick failed'); } finally { running = false; }
+  try { await expireTrials(); await generateDueInvoices(); await markOverdue(); await sendReminders(); await reconcileOnlinePayments(); await reconcileWithdrawals(); await reconcileCompanyWithdrawals(); } catch (err) { logger.error({ err }, 'subscription scheduler tick failed'); } finally { running = false; }
 }
 
 // Runs once at start-up (to catch anything that lapsed while the server was down) and then hourly.
