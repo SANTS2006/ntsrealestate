@@ -96,6 +96,8 @@ const envSchema = z.object({
   MONIME_ACCESS_TOKEN: z.string().min(10).optional(),
   MONIME_SPACE_ID: z.string().regex(/^spc-/, 'MONIME_SPACE_ID looks like spc-…').optional(),
   MONIME_WEBHOOK_SECRET: z.string().min(16).optional(),
+  // Use instead of the secret if the webhook was created with an ES256 key pair: the webhook's public key (PEM; \n is accepted for line breaks).
+  MONIME_WEBHOOK_PUBLIC_KEY: z.string().includes('BEGIN PUBLIC KEY').optional(),
   MONIME_API_BASE: z.string().url().default('https://api.monime.io'),
   MONIME_API_VERSION: z.enum(['caph.2025-08-23', 'caph.2025-06-20']).optional(),
 

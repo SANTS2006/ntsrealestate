@@ -1,3 +1,4 @@
+import { generateKeyPairSync, createSign } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { verifyMonimeSignature, signMonimePayload } from '../../../server/src/integrations/monime/signature.js';
 import { createCheckoutSession, getFinancialAccountBalance, toMinorUnits, fromMinorUnits } from '../../../server/src/integrations/monime/client.js';
@@ -65,5 +66,26 @@ describe('Monime requests follow the documented API', () => {
   });
   it('reports "not set up" when no credentials are configured', async () => {
     await expect(createCheckoutSession({ invoice, successUrl: 'https://a', cancelUrl: 'https://b' }, { config: {} })).rejects.toMatchObject({ code: 'ONLINE_PAYMENTS_UNAVAILABLE', statusCode: 503 });
+  });
+});
+
+describe('Monime webhook signature (ES256 option)', () => {
+  
+  const t = 1_800_000_000;
+  const raw = Buffer.from('{"event":{"name":"checkout_session.completed"},"object":{"id":"sps-9"}}');
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const pem = publicKey.export({ type: 'spki', format: 'pem' });
+  const sign = (dsaEncoding) => `t=${t},v1=${createSign('sha256').update(Buffer.concat([Buffer.from(`${t}_`), raw])).sign({ key: privateKey, dsaEncoding }).toString('base64')}`;
+
+  it('accepts a signature made with the matching private key, in either encoding', () => {
+    expect(verifyMonimeSignature({ header: sign('der'), rawBody: raw, publicKey: pem, nowSeconds: t }).ok).toBe(true);
+    expect(verifyMonimeSignature({ header: sign('ieee-p1363'), rawBody: raw, publicKey: pem, nowSeconds: t }).ok).toBe(true);
+  });
+  it('rejects a changed body, another key, a bad key and a stale timestamp', () => {
+    expect(verifyMonimeSignature({ header: sign('der'), rawBody: Buffer.from('{}'), publicKey: pem, nowSeconds: t }).ok).toBe(false);
+    const other = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'pem' });
+    expect(verifyMonimeSignature({ header: sign('der'), rawBody: raw, publicKey: other, nowSeconds: t }).ok).toBe(false);
+    expect(verifyMonimeSignature({ header: sign('der'), rawBody: raw, publicKey: 'not a key', nowSeconds: t }).reason).toBe('bad key');
+    expect(verifyMonimeSignature({ header: sign('der'), rawBody: raw, publicKey: pem, nowSeconds: t + 400 }).reason).toBe('timestamp');
   });
 });

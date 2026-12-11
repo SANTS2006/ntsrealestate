@@ -67,9 +67,9 @@ export async function confirmSession(sessionId, opts = {}) {
 
 // Handles a webhook from Monime. The signature is checked first, over the raw bytes; the event is then only a
 // prompt to go and confirm with Monime (see confirmSession), never proof by itself.
-export async function handleMonimeWebhook({ rawBody, signatureHeader, secret = env.MONIME_WEBHOOK_SECRET, nowSeconds, ...opts }) {
-  if (!secret) throw new AppError('WEBHOOKS_UNAVAILABLE', 'Online payments are not set up.', 503);
-  const verdict = verifyMonimeSignature({ header: signatureHeader, rawBody, secret, nowSeconds });
+export async function handleMonimeWebhook({ rawBody, signatureHeader, secret = env.MONIME_WEBHOOK_SECRET, publicKey = env.MONIME_WEBHOOK_PUBLIC_KEY, nowSeconds, ...opts }) {
+  if (!secret && !publicKey) throw new AppError('WEBHOOKS_UNAVAILABLE', 'Online payments are not set up.', 503);
+  const verdict = verifyMonimeSignature({ header: signatureHeader, rawBody, secret, publicKey, nowSeconds });
   if (!verdict.ok) throw new AppError('INVALID_SIGNATURE', 'Invalid webhook signature.', 401, { reason: verdict.reason });
 
   let event;
