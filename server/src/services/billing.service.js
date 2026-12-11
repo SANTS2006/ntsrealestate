@@ -149,7 +149,7 @@ export async function recordPayment(invoiceId, { amount, currency, method, refer
       data: { ...(reactivate ? { status: 'active' } : {}), ...(extend ? { currentPeriodStart: newStart, currentPeriodEnd: newEnd } : {}), ...planSwitch },
     });
     if (planSwitch.planId) {
-      await tx.subscriptionEvent.create({ data: { subscriptionId: sub.id, organizationId: invoice.organizationId, type: 'plan_changed', fromPlanId: sub.planId, toPlanId: planSwitch.planId, reason: `Applied on payment of ${invoice.number}`, details: { interval: invoice.interval, price: Number(planSwitch.priceAmount) }, actorId: actor?.id ?? null, actorName: actorName(actor) } });
+      await tx.subscriptionEvent.create({ data: { subscriptionId: sub.id, organizationId: invoice.organizationId, type: 'plan_changed', fromPlanId: sub.planId, toPlanId: planSwitch.planId, reason: `Applied on payment of ${invoice.number}`, details: { interval: invoice.interval, price: Number(planSwitch.priceAmount), previous: { planId: sub.planId, interval: sub.interval, priceAmount: Number(sub.priceAmount), priceCurrency: sub.priceCurrency, pendingPlanId: sub.pendingPlanId, pendingInterval: sub.pendingInterval } }, actorId: actor?.id ?? null, actorName: actorName(actor) } });
     }
     await tx.subscriptionEvent.create({
       data: {
@@ -177,11 +177,22 @@ export async function reversePayment(paymentId, reason, actor, req) {
     const claimed = await tx.subscriptionPayment.updateMany({ where: { id: paymentId, status: 'confirmed' }, data: { status: 'reversed', reversedAt: new Date(), reversalReason: reason } });
     if (claimed.count === 0) throw AppError.conflict('This payment has already been reversed.');
     const { invoice } = payment;
-    if (invoice.kind === 'upgrade' || invoice.targetPlanId) throw AppError.conflict('A payment that changed the company’s plan can’t be reversed here. Void the plan change by assigning the plan again.');
-    await tx.subscriptionInvoice.update({ where: { id: invoice.id }, data: { status: 'open', paidAt: null } });
     const sub = invoice.subscription;
+
+    // A payment that switched the company's plan is undone by putting the previous plan, interval and price back —
+    // as long as the plan hasn't been changed again since, and the previous state was recorded when it was applied.
+    if (invoice.targetPlanId) {
+      const applied = await tx.subscriptionEvent.findFirst({ where: { subscriptionId: sub.id, type: 'plan_changed', reason: `Applied on payment of ${invoice.number}` }, orderBy: { createdAt: 'desc' } });
+      const previous = applied?.details?.previous;
+      if (!previous) throw AppError.conflict('This payment changed the company’s plan before the previous plan was recorded, so it can’t be reversed automatically. Assign the plan again instead.');
+      if (sub.planId !== invoice.targetPlanId) throw AppError.conflict('The company’s plan has changed since this payment, so it can’t be reversed automatically.');
+      await tx.tenantSubscription.update({ where: { id: sub.id }, data: { planId: previous.planId, interval: previous.interval, priceAmount: previous.priceAmount, priceCurrency: previous.priceCurrency, pendingPlanId: previous.pendingPlanId ?? null, pendingInterval: previous.pendingInterval ?? null } });
+      await tx.subscriptionEvent.create({ data: { subscriptionId: sub.id, organizationId: sub.organizationId, type: 'plan_reverted', fromPlanId: invoice.targetPlanId, toPlanId: previous.planId, reason, details: { invoice: invoice.number }, actorId: actor?.id ?? null, actorName: actorName(actor) } });
+    }
+    await tx.subscriptionInvoice.update({ where: { id: invoice.id }, data: { status: 'open', paidAt: null } });
     let toStatus = sub.status;
-    if (sub.currentPeriodEnd && sub.currentPeriodEnd.getTime() === invoice.periodEnd.getTime()) {
+    // Only a renewal invoice paid for a period; an upgrade invoice covered the rest of an already-paid one.
+    if (invoice.kind === 'renewal' && sub.currentPeriodEnd && sub.currentPeriodEnd.getTime() === invoice.periodEnd.getTime()) {
       toStatus = sub.status === 'active' && invoice.periodStart <= new Date() ? 'past_due' : sub.status;
       await tx.tenantSubscription.update({ where: { id: sub.id }, data: { currentPeriodEnd: invoice.periodStart, status: toStatus } });
     }

@@ -177,7 +177,12 @@ try {
   const upgraded = (await subs.getOrganizationSubscription(orgId)).subscription;
   check('paying the upgrade switches the plan at the new price, period unchanged', upgraded.plan.id === planC.id && upgraded.price.amount === 500 && String(new Date(upgraded.currentPeriodEnd)) === String(new Date(periodBefore)));
   const upPay = await prisma.subscriptionPayment.findFirst({ where: { organizationId: orgId, reference: 'UPG-1' } });
-  check('a payment that changed the plan can’t be reversed', await throwsCode(() => billing.reversePayment(upPay.id, 'nope', actor), 409));
+  await billing.reversePayment(upPay.id, 'Smoke upgrade reversal', actor);
+  const reverted = (await subs.getOrganizationSubscription(orgId)).subscription;
+  check('reversing an upgrade payment restores the previous plan and price, and keeps the paid period', reverted.plan.id === b.id && reverted.price.amount === 100 && String(new Date(reverted.currentPeriodEnd)) === String(new Date(periodBefore)) && reverted.status === 'active');
+  check('the upgrade invoice is open again', (await prisma.subscriptionInvoice.findUnique({ where: { id: upReq.invoiceId } })).status === 'open');
+  await billing.recordPayment(upReq.invoiceId, { amount: upReq.amount, currency: 'SLE', method: 'mobile_money', reference: 'UPG-2' }, actor);
+  check('paying it again re-applies the upgrade', (await subs.getOrganizationSubscription(orgId)).subscription.plan.id === planC.id);
   const down = await change.previewPlanChange(orgId, a.id, 'monthly');
   check('preview: moving to a plan with a lower limit is blocked while over it', down.kind === 'scheduled' && down.blocked === true && down.violations.some((v) => v.resource === 'properties'));
   check('a blocked downgrade can’t be requested', await throwsCode(() => change.requestPlanChange(orgId, { planId: a.id, interval: 'monthly' }, actor, { byPlatform: false }), 409));

@@ -306,7 +306,10 @@ export async function completeMfaChallenge({ mfaToken, code }, req) {
 // Regenerates the session ID before writing principal data — prevents
 // session fixation (an attacker who fixed a pre-login session ID gains
 // nothing, since the ID changes the moment auth succeeds).
-function establishSession(req, user) {
+// Every way of signing in (password, MFA, Google, password change) ends here, so the paused-company rule is
+// applied once, in one place: while a company's subscription is lapsed only its administrators get a session.
+async function establishSession(req, user) {
+  await assertCanSignInWhilePaused(user);
   return new Promise((resolve, reject) => {
     req.session.regenerate((err) => {
       if (err) return reject(err);
