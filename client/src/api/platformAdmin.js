@@ -45,6 +45,7 @@ export const platformAdminApi = {
   sendOrganizationAdminReset: (id, userId) => apiClient.post(`/platform-admin/organizations/${id}/send-admin-reset`, { userId }),
 
   listAdmins: () => apiClient.get('/platform-admin/admins'),
+  setAdminRole: (id, role) => apiClient.patch(`/platform-admin/admins/${id}/role`, { role }),
   createAdmin: (body) => apiClient.post('/platform-admin/admins', body),
   deleteAdmin: (id) => apiClient.delete(`/platform-admin/admins/${id}`),
   planFeatures: () => apiClient.get('/platform-admin/plans/features'),

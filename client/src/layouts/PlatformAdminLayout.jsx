@@ -15,16 +15,16 @@ import { AdminAvatar } from '../components/platformAdmin/AdminAvatar.jsx';
 
 const NAV = [
   { to: '/platform-admin', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/platform-admin/analytics', label: 'Analytics', icon: TrendingUp },
-  { to: '/platform-admin/organizations', label: 'Organizations', icon: Building2 },
-  { to: '/platform-admin/plans', label: 'Plans', icon: Layers },
-  { to: '/platform-admin/billing', label: 'Billing', icon: Receipt },
-  { to: '/platform-admin/administrators', label: 'Administrators', icon: Users },
-  { to: '/platform-admin/inquiries', label: 'Inquiries', icon: Inbox },
+  { to: '/platform-admin/analytics', label: 'Analytics', icon: TrendingUp, permission: 'analytics:read' },
+  { to: '/platform-admin/organizations', label: 'Organizations', icon: Building2, permission: 'companies:read' },
+  { to: '/platform-admin/plans', label: 'Plans', icon: Layers, permission: 'plans:read' },
+  { to: '/platform-admin/billing', label: 'Billing', icon: Receipt, permission: 'billing:read' },
+  { to: '/platform-admin/administrators', label: 'Administrators', icon: Users, permission: 'admins:manage' },
+  { to: '/platform-admin/inquiries', label: 'Inquiries', icon: Inbox, permission: 'inquiries:manage' },
   { to: '/platform-admin/support', label: 'Support chat', icon: MessagesSquare },
-  { to: '/platform-admin/maintenance', label: 'Maintenance', icon: Wrench },
-  { to: '/platform-admin/backups', label: 'Backup & recovery', icon: DatabaseBackup },
-  { to: '/platform-admin/audit-log', label: 'Audit log', icon: ScrollText },
+  { to: '/platform-admin/maintenance', label: 'Maintenance', icon: Wrench, permission: 'system:manage' },
+  { to: '/platform-admin/backups', label: 'Backup & recovery', icon: DatabaseBackup, permission: 'system:manage' },
+  { to: '/platform-admin/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit:read' },
   { to: '/platform-admin/account', label: 'My account', icon: UserCog },
 ];
 
@@ -84,7 +84,7 @@ function PlatformShell() {
 
   const nav = (
     <nav aria-label="Platform admin sections" className="custom-scrollbar flex flex-1 flex-col gap-1 overflow-y-auto p-3">
-      {NAV.map(({ to, label, icon: Icon, end }) => (
+      {NAV.filter((n) => !n.permission || admin.permissions?.includes(n.permission)).map(({ to, label, icon: Icon, end }) => (
         <NavLink
           key={to}
           to={to}

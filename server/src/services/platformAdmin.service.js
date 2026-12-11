@@ -1,5 +1,6 @@
 import { prisma } from '../config/database.js';
 import { assignPlan } from './subscription.service.js';
+import { permissionsFor } from '../constants/platformPermissions.js';
 import { getAccessState } from './subscription/accessGate.js';
 import { canChangeCompanyStatus, statusNeedsReason, companyStatusAction } from './companyStatus.js';
 import { AppError } from '../utils/AppError.js';
@@ -120,7 +121,7 @@ export async function establishPlatformSession(admin, req) {
 
   logger.info({ platformAdminId: admin.id }, 'platform admin logged in');
   await platformAudit({ actor: admin, action: 'auth.login', req });
-  return { admin: { id: admin.id, firstName: admin.firstName, lastName: admin.lastName, email: admin.email, avatarUpdatedAt: admin.avatarUpdatedAt, mfaEnabled: admin.mfaEnabled } };
+  return { admin: { id: admin.id, firstName: admin.firstName, lastName: admin.lastName, email: admin.email, avatarUpdatedAt: admin.avatarUpdatedAt, mfaEnabled: admin.mfaEnabled, role: admin.role, permissions: permissionsFor(admin.role) } };
 }
 
 export function logoutPlatformAdmin(req) {

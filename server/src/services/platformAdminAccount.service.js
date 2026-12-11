@@ -25,6 +25,7 @@ export function serializePlatformAdmin(admin, defaultId = null) {
     lastName: admin.lastName,
     email: admin.email,
     isActive: admin.isActive,
+    role: admin.role,
     mfaEnabled: admin.mfaEnabled,
     lastLoginAt: admin.lastLoginAt,
     createdAt: admin.createdAt,
@@ -102,13 +103,14 @@ export async function listPlatformAdmins() {
 // The new admin never receives a usable password: a random one is stored
 // only to satisfy the not-null column, and the way in is the emailed
 // "set your password" link.
-export async function createPlatformAdminByAdmin({ firstName, lastName, email }, actingAdminId, actor, req) {
+export async function createPlatformAdminByAdmin({ firstName, lastName, email, role = 'admin' }, actingAdminId, actor, req) {
+  if (role === 'super_admin' && actor.role !== 'super_admin') throw AppError.forbidden('Only a super administrator can add another super administrator.');
   const existing = await findPlatformAdminByEmail(email);
   if (existing) throw AppError.conflict('A platform admin with this email already exists.');
 
   const inviter = await findPlatformAdminById(actingAdminId);
   const admin = await createPlatformAdmin({
-    firstName, lastName, email, passwordHash: await hashPassword(generateRawToken(32)),
+    firstName, lastName, email, role, passwordHash: await hashPassword(generateRawToken(32)),
   });
 
   const rawToken = generateRawToken();
@@ -121,7 +123,24 @@ export async function createPlatformAdminByAdmin({ firstName, lastName, email },
   }
 
   logger.info({ platformAdminId: admin.id, createdBy: actingAdminId }, 'platform admin created');
-  await platformAudit({ actor, action: 'admin.created', targetType: 'platform_admin', targetId: admin.id, targetLabel: admin.email, req });
+  await platformAudit({ actor, action: 'admin.created', targetType: 'platform_admin', targetId: admin.id, targetLabel: admin.email, details: { role }, req });
+  return serializePlatformAdmin(admin);
+}
+
+// Changes what an admin may do. Only a super administrator can, never on themselves, and there must always
+// be at least one active super administrator left.
+export async function setPlatformAdminRole(id, role, actingAdminId, actor, req) {
+  if (actor.role !== 'super_admin') throw AppError.forbidden('Only a super administrator can change roles.');
+  if (id === actingAdminId) throw AppError.badRequest('You can’t change your own role.');
+  const target = await findPlatformAdminById(id);
+  if (!target) throw AppError.notFound('Platform admin not found.');
+  if (target.role === role) return serializePlatformAdmin(target);
+  if (target.role === 'super_admin' && target.isActive) {
+    const supers = await prisma.platformAdmin.count({ where: { role: 'super_admin', isActive: true } });
+    if (supers <= 1) throw AppError.badRequest('At least one active super administrator is required.');
+  }
+  const admin = await updatePlatformAdmin(id, { role });
+  await platformAudit({ actor, action: 'admin.role_changed', targetType: 'platform_admin', targetId: id, targetLabel: target.email, details: { from: target.role, to: role }, req });
   return serializePlatformAdmin(admin);
 }
 

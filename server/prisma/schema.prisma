@@ -1062,6 +1062,7 @@ model PlatformAdmin {
   // A deactivated platform admin can't sign in or use an existing session,
   // but the row (and who they were) is kept rather than deleted.
   isActive            Boolean                     @default(true) @map("is_active")
+  role                PlatformRole                @default(super_admin)
   avatarUpdatedAt     DateTime?                   @map("avatar_updated_at") @db.Timestamptz
   mfaEnabled          Boolean                     @default(false) @map("mfa_enabled")
   mfaSecretEncrypted  String?                     @map("mfa_secret_encrypted")
@@ -1751,4 +1752,12 @@ model OrganizationStatusHistory {
 
   @@index([organizationId, createdAt])
   @@map("organization_status_history")
+}
+
+// What a platform admin may do (see server/src/constants/platformPermissions.js).
+enum PlatformRole {
+  super_admin
+  admin
+  support
+  finance
 }

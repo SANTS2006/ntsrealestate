@@ -64,7 +64,13 @@ export const createPlatformAdminSchema = z.object({
     firstName: z.string().trim().min(1).max(100),
     lastName: z.string().trim().min(1).max(100),
     email,
+    role: z.enum(['super_admin', 'admin', 'support', 'finance']).optional(),
   }).strict(),
+});
+
+export const platformAdminRoleSchema = z.object({
+  params: uuidParam,
+  body: z.object({ role: z.enum(['super_admin', 'admin', 'support', 'finance']) }).strict(),
 });
 
 export const platformAdminStatusSchema = z.object({

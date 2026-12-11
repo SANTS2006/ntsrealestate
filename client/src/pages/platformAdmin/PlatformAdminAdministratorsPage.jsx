@@ -13,6 +13,7 @@ import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table.jsx';
 import { LoadingState } from '../../components/ui/Spinner.jsx';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.jsx';
 import { usePlatformAdmin } from '../../contexts/PlatformAdminContext.jsx';
+import { RoleControl, ROLE_LABELS, ROLE_HELP, selectClass } from '../../components/platformAdmin/RoleControl.jsx';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { platformAdminApi } from '../../api/platformAdmin.js';
 
@@ -20,11 +21,13 @@ const schema = z.object({
   firstName: z.string().trim().min(1, 'Enter a first name.'),
   lastName: z.string().trim().min(1, 'Enter a last name.'),
   email: z.string().trim().min(1, 'Enter an email.').email('Enter a valid email address.'),
+  role: z.enum(['super_admin', 'admin', 'support', 'finance']),
 });
 
-function AddAdminModal({ open, onClose, onAdded }) {
+function AddAdminModal({ open, onClose, onAdded, canAddSuper }) {
   const [serverError, setServerError] = useState(null);
-  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(schema) });
+  const { register, handleSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(schema), defaultValues: { role: 'admin' } });
+  const chosenRole = watch('role');
 
   const close = () => {
     reset();
@@ -52,6 +55,13 @@ function AddAdminModal({ open, onClose, onAdded }) {
           <Field label="Last name" placeholder="Enter last name" error={errors.lastName?.message} {...register('lastName')} />
         </div>
         <Field label="Email address" type="email" placeholder="Enter their email" error={errors.email?.message} {...register('email')} />
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="admin-role" className="text-sm font-medium text-slate-700 dark:text-slate-300">Role</label>
+          <select id="admin-role" {...register('role')} className={selectClass}>
+            {Object.entries(ROLE_LABELS).filter(([v]) => canAddSuper || v !== 'super_admin').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{ROLE_HELP[chosenRole]}</p>
+        </div>
         <Button type="submit" loading={isSubmitting} className="w-full">Send invitation</Button>
       </form>
     </Modal>
@@ -134,6 +144,7 @@ export default function PlatformAdminAdministratorsPage() {
                       {a.id === me?.id && <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">(you)</span>}
                     </p>
                     <p className="truncate text-sm text-slate-500 dark:text-slate-400">{a.email}</p>
+                    <div className="mt-1"><RoleControl admin={a} me={me} onChanged={load} onError={setServerError} /></div>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <Badge tone={a.isActive ? 'success' : 'danger'}>{a.isActive ? 'Active' : 'Deactivated'}</Badge>
@@ -175,7 +186,7 @@ export default function PlatformAdminAdministratorsPage() {
                     {a.id === me?.id && <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">(you)</span>}
                     {a.isDefault && <Badge tone="brand" className="ml-2">Default</Badge>}
                   </Td>
-                  <Td>{a.email}</Td>
+                  <Td>{a.email}<div className="mt-1"><RoleControl admin={a} me={me} onChanged={load} onError={setServerError} /></div></Td>
                   <Td><Badge tone={a.isActive ? 'success' : 'danger'}>{a.isActive ? 'Active' : 'Deactivated'}</Badge>{a.mfaEnabled && <Badge tone="brand" className="ml-1">2FA</Badge>}</Td>
                   <Td>{a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleDateString() : 'Never'}</Td>
                   <Td className="text-right">
@@ -211,7 +222,7 @@ export default function PlatformAdminAdministratorsPage() {
         )}
       </div>
 
-      <AddAdminModal open={addOpen} onClose={() => setAddOpen(false)} onAdded={(a) => { setAdded(a); load(); }} />
+      <AddAdminModal open={addOpen} onClose={() => setAddOpen(false)} canAddSuper={me?.role === 'super_admin'} onAdded={(a) => { setAdded(a); load(); }} />
 
       <ConfirmDialog
         open={Boolean(pending)}

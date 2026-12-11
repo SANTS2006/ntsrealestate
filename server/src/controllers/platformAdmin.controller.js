@@ -1,4 +1,6 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { AppError } from '../utils/AppError.js';
+import { roleCan } from '../constants/platformPermissions.js';
 import { env } from '../config/env.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import * as platformAdminService from '../services/platformAdmin.service.js';
@@ -72,6 +74,10 @@ export const createAdmin = asyncHandler(async (req, res) => {
   sendSuccess(res, { statusCode: 201, data: admin, message: 'Platform admin added and invited by email.' });
 });
 
+export const setAdminRole = asyncHandler(async (req, res) => {
+  sendSuccess(res, { data: await accountService.setPlatformAdminRole(req.params.id, req.body.role, req.platformAdmin.id, req.platformAdmin, req), message: 'Role updated.' });
+});
+
 export const setAdminStatus = asyncHandler(async (req, res) => {
   const admin = await accountService.setPlatformAdminActive(req.params.id, req.body.isActive, req.platformAdmin.id, req.platformAdmin, req);
   sendSuccess(res, { data: admin });
@@ -91,6 +97,8 @@ export const createOrganization = asyncHandler(async (req, res) => {
 });
 
 export const setOrganizationStatus = asyncHandler(async (req, res) => {
+  // Deleting a company is a stronger permission than suspending it.
+  if (req.body.status === 'deleted' && !roleCan(req.platformAdmin.role, 'companies:delete')) throw AppError.forbidden('Your role doesn’t allow deleting companies.');
   const organization = await platformAdminService.setOrganizationStatusByPlatformAdmin(req.params.id, req.body.status, req.platformAdmin, req, req.body.reason);
   sendSuccess(res, { data: organization });
 });
