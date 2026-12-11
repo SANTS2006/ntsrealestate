@@ -121,6 +121,17 @@ try {
   check('deleted company restored, data intact', restored.status === 'active' && (await prisma.property.count({ where: { organizationId: orgId } })) === 1 && (await subs.getOrganizationSubscription(orgId)).subscribed);
   check('every change is in the status history', (await prisma.organizationStatusHistory.count({ where: { organizationId: orgId } })) === 3);
 
+  // 9d. simultaneous creations can't pass the limit (plan B allows 5 properties)
+  const attempt = (i) => prisma.$transaction(async (tx) => {
+    await subs.lockOrganization(tx, orgId);
+    await subs.assertWithinLimit(orgId, 'properties', 1, tx);
+    return tx.property.create({ data: { organizationId: orgId, propertyCode: `R${tag}${i}`, name: 'Race ' + i, propertyType: 'residential', address: '1 Race Road' } });
+  }, { timeout: 30000 });
+  const raced = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => attempt(i)));
+  const ok = raced.filter((r) => r.status === 'fulfilled').length;
+  const blocked = raced.filter((r) => r.status === 'rejected' && r.reason?.code === 'PLAN_LIMIT_REACHED').length;
+  check('8 simultaneous creations against a limit of 5: exactly 5 succeed', ok === 5 && blocked === 3, `ok=${ok} blocked=${blocked}`);
+
   // 10. a plan that was never used can be deleted
   const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);
   await plans.deletePlan(c.id, actor);

@@ -40,6 +40,13 @@ export async function getEntitlements(organizationId, db = prisma) {
 const LIMIT_FIELD = { properties: 'maxProperties', users: 'maxUsers' };
 const LIMIT_LABEL = { properties: 'properties', users: 'users' };
 
+// Serialises changes to one company's counted resources: while a transaction holds this lock, no other
+// transaction can pass its own limit check for the same company, so two simultaneous requests can't both
+// slip under a limit. Released automatically when the transaction ends.
+export async function lockOrganization(tx, organizationId) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`org-limits:${organizationId}`}))`;
+}
+
 // Throws if adding `adding` more of `resource` would pass the plan limit. Call it
 // right before creating the record, inside the same request.
 export async function assertWithinLimit(organizationId, resource, adding = 1, db = prisma) {

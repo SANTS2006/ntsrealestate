@@ -1,5 +1,5 @@
 import { prisma } from '../config/database.js';
-import { assertWithinLimit } from './subscription.service.js';
+import { assertWithinLimit, lockOrganization } from './subscription.service.js';
 import { ensureRoleProfile } from './roleProfile.service.js';
 import { AppError } from '../utils/AppError.js';
 import { serializeUser } from '../utils/serializers.js';
@@ -62,6 +62,10 @@ export async function inviteUser({ organizationId, invitedBy, firstName, lastNam
   const referralCode = await generateUniqueReferralCode(firstName);
 
   const { user, rawToken } = await prisma.$transaction(async (tx) => {
+    if (roleName !== 'tenant') {
+      await lockOrganization(tx, organizationId);
+      await assertWithinLimit(organizationId, 'users', 1, tx);
+    }
     const created = await createUser({ organizationId, firstName, lastName, email, passwordHash, status: 'pending', referralCode }, tx);
     await assignRoleToUser(created.id, role.id, tx);
     const token = generateRawToken();
@@ -95,7 +99,16 @@ export async function updateUserStatus(targetUserId, organizationId, status, act
   // Re-activating a deactivated person takes a seat again (pending people already hold one).
   if (status === 'active' && target.status === 'inactive') {
     const roles = await roleNamesFor(target.id);
-    if (roles.some((r) => r !== 'tenant')) await assertWithinLimit(organizationId, 'users');
+    if (roles.some((r) => r !== 'tenant')) {
+      const reactivated = await prisma.$transaction(async (tx) => {
+        await lockOrganization(tx, organizationId);
+        await assertWithinLimit(organizationId, 'users', 1, tx);
+        return tx.user.updateMany({ where: { id: targetUserId, organizationId }, data: { status } });
+      });
+      if (reactivated.count === 0) throw AppError.notFound('User not found.');
+      await audit({ organizationId, userId: actingUser.id, action: 'user.status_changed', entityType: 'user', entityId: targetUserId, oldValues: { status: target.status }, newValues: { status }, req });
+      return getUser(targetUserId, organizationId);
+    }
   }
 
   const result = await setUserStatus(targetUserId, organizationId, status);

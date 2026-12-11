@@ -1,3 +1,4 @@
+import { getAccessState } from './subscription/accessGate.js';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../config/database.js';
 import { AppError } from '../utils/AppError.js';
@@ -219,6 +220,17 @@ export async function resendVerificationEmail(email, req) {
 // identically to "no such user" — same generic message, same dummy
 // password verification for a constant-shape failure path — so this can
 // never be used to probe which organization a given email belongs to.
+// While a company's subscription is lapsed its administrators can still sign in (to reach billing); everyone
+// else is told the system is paused, rather than being let in to a dashboard that would only show errors.
+async function assertCanSignInWhilePaused(user) {
+  const state = await getAccessState(user.organizationId);
+  if (!state.blocked) return;
+  const roles = await loadRoleNames(user.id);
+  if (!roles.includes('administrator')) {
+    throw new AppError('SUBSCRIPTION_REQUIRED', 'This company’s system is paused because its subscription is not active. Please contact your company administrator.', 402, { status: state.status });
+  }
+}
+
 export async function login({ email, password }, organization, req) {
   if (organization.status !== 'active') {
     throw AppError.forbidden('This company has been deactivated and all access has been revoked. Please contact the platform administrator.');
@@ -250,6 +262,8 @@ export async function login({ email, password }, organization, req) {
   if (user.status === 'inactive' || user.status === 'locked') {
     throw AppError.forbidden(user.status === 'inactive' ? 'Your account has been deactivated. Please contact your administrator.' : 'This account is not active. Please contact your administrator.');
   }
+
+  await assertCanSignInWhilePaused(user);
 
   if (user.mfaEnabled) {
     return { mfaRequired: true, mfaToken: signMfaChallengeToken(user.id) };

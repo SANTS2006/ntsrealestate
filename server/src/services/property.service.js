@@ -1,5 +1,5 @@
 import { AppError } from '../utils/AppError.js';
-import { assertWithinLimit } from './subscription.service.js';
+import { assertWithinLimit, lockOrganization } from './subscription.service.js';
 import { offerData } from './unit.service.js';
 import { buildPaginationMeta } from '../utils/pagination.js';
 import {
@@ -163,6 +163,9 @@ export async function createPropertyRecord(organizationId, body, actingUser, req
   const ownerId = await resolvePropertyOwnerId(organizationId, body, actingUser);
   const structureType = body.structureType ?? 'buildings_units';
   const property = await prisma.$transaction(async (tx) => {
+    // The authoritative limit check: made while holding the company's lock, right before the insert.
+    await lockOrganization(tx, organizationId);
+    await assertWithinLimit(organizationId, 'properties', 1, tx);
     const created = await tx.property.create({
       data: {
         organizationId,
