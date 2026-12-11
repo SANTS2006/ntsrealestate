@@ -10,6 +10,8 @@ import * as backupController from '../../controllers/backup.controller.js';
 import * as platformInquiryController from '../../controllers/platformInquiry.controller.js';
 import * as planController from '../../controllers/plan.controller.js';
 import * as billingController from '../../controllers/billing.controller.js';
+import * as dataController from '../../controllers/dataManagement.controller.js';
+import { listRecordsSchema, recordIdSchema, updateRecordSchema, archiveRecordSchema, listRemovalsSchema } from '../../validators/dataManagement.validators.js';
 import { analyticsSchema, listInvoicesSchema, listPaymentsSchema, generateInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, reversePaymentSchema } from '../../validators/billing.validators.js';
 import {
   listPlansSchema, createPlanSchema, planIdSchema, updatePlanSchema, changePriceSchema, planStatusSchema,
@@ -41,6 +43,14 @@ platformAdminRouter.post('/plans/:id/status', can('plans:write'), csrfProtection
 platformAdminRouter.get('/plans/:id/subscribers', can('plans:read'), validate(planIdSchema), planController.subscribers);
 platformAdminRouter.get('/plans/:id/migration-preview', can('plans:read'), validate(migrationPreviewSchema), planController.migrationPreview);
 platformAdminRouter.post('/plans/:id/migrate', can('plans:write'), csrfProtection, validate(migrateSchema), planController.migrate);
+// Records inside the companies. Reading, editing and removing are separate permissions.
+platformAdminRouter.get('/data/modules', can('data:read'), dataController.modules);
+platformAdminRouter.get('/data/removals', can('data:read'), validate(listRemovalsSchema), dataController.removals);
+platformAdminRouter.get('/data/:module', can('data:read'), validate(listRecordsSchema), dataController.list);
+platformAdminRouter.get('/data/:module/:id', can('data:read'), validate(recordIdSchema), dataController.get);
+platformAdminRouter.patch('/data/:module/:id', can('data:write'), csrfProtection, validate(updateRecordSchema), dataController.update);
+platformAdminRouter.post('/data/:module/:id/archive', can('data:delete'), csrfProtection, validate(archiveRecordSchema), dataController.archive);
+platformAdminRouter.post('/data/:module/:id/restore', can('data:delete'), csrfProtection, validate(archiveRecordSchema), dataController.restore);
 platformAdminRouter.get('/analytics', can('analytics:read'), validate(analyticsSchema), billingController.analytics);
 platformAdminRouter.get('/billing/invoices', can('billing:read'), validate(listInvoicesSchema), billingController.listInvoices);
 platformAdminRouter.post('/billing/invoices', can('billing:write'), csrfProtection, validate(generateInvoiceSchema), billingController.generateInvoice);

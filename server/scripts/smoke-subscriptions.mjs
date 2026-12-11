@@ -4,6 +4,7 @@ import { prisma } from '../src/config/database.js';
 import * as plans from '../src/services/plan.service.js';
 import * as subs from '../src/services/subscription.service.js';
 import * as platformAdmin from '../src/services/platformAdmin.service.js';
+import * as data from '../src/services/dataManagement.service.js';
 import * as billing from '../src/services/billing.service.js';
 import { getAccessState, invalidateAccess } from '../src/services/subscription/accessGate.js';
 
@@ -132,6 +133,27 @@ try {
   const blocked = raced.filter((r) => r.status === 'rejected' && r.reason?.code === 'PLAN_LIMIT_REACHED').length;
   check('8 simultaneous creations against a limit of 5: exactly 5 succeed', ok === 5 && blocked === 3, `ok=${ok} blocked=${blocked}`);
 
+  // 9e. global data management
+  const owner = await prisma.owner.create({ data: { organizationId: orgId, name: 'Smoke Owner', email: 'owner@test.invalid' } });
+  const ownedProp = await prisma.property.create({ data: { organizationId: orgId, ownerId: owner.id, propertyCode: `O${tag}`, name: 'Owned', propertyType: 'residential', address: '2 Test Street' } });
+  const edited = await data.updateRecord('owners', owner.id, { changes: { name: 'Smoke Owner Renamed', phone: '+23200000000' }, reason: 'Smoke correction' }, actor);
+  check('record edited, shown with its company', edited.values.name === 'Smoke Owner Renamed' && edited.organization.id === orgId);
+  check('edit history keeps before and after', edited.history[0]?.details?.before?.name === 'Smoke Owner' && edited.history[0]?.details?.after?.name === 'Smoke Owner Renamed');
+  check('fields outside the allow-list are refused', await throwsCode(() => data.updateRecord('owners', owner.id, { changes: { organizationId: '00000000-0000-0000-0000-000000000000' }, reason: 'x' }, actor), 400));
+  check('an invalid email is refused', await throwsCode(() => data.updateRecord('owners', owner.id, { changes: { email: 'nope' }, reason: 'x' }, actor), 400));
+  check('owner with an active property can’t be removed', await throwsCode(() => data.setArchived('owners', owner.id, true, 'Smoke', actor), 409));
+  await data.setArchived('properties', ownedProp.id, true, 'Smoke archive', actor);
+  const gone = await data.setArchived('owners', owner.id, true, 'Smoke archive', actor);
+  check('record removed by archiving, data kept', gone.archived === true && (await prisma.owner.count({ where: { id: owner.id } })) === 1);
+  check('removing twice is refused', await throwsCode(() => data.setArchived('owners', owner.id, true, 'Smoke', actor), 409));
+  const back = await data.setArchived('owners', owner.id, false, 'Smoke restore', actor);
+  check('record restored', back.archived === false && back.values.status === 'active');
+  check('financial records can’t be edited or removed', await throwsCode(() => data.updateRecord('invoices', owner.id, { changes: {}, reason: 'x' }, actor), 409) && await throwsCode(() => data.setArchived('payments', owner.id, true, 'x', actor), 409));
+  const listed = await data.listRecords('owners', { organizationId: orgId, page: 1, pageSize: 10, skip: 0, take: 10 });
+  check('records listed per company', listed.records.length === 1 && listed.records[0].organization.id === orgId);
+  check('removals are listed with reason and admin', (await data.listRemovals({ page: 1, pageSize: 50, skip: 0, take: 50 })).removals.some((r) => r.recordId === owner.id && r.reason === 'Smoke archive'));
+  await prisma.owner.updateMany({ where: { organizationId: orgId }, data: { status: 'inactive' } });
+
   // 10. a plan that was never used can be deleted
   const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);
   await plans.deletePlan(c.id, actor);
@@ -144,6 +166,8 @@ try {
   results.push(false);
 } finally {
   if (orgId) {
+    await prisma.property.updateMany({ where: { organizationId: orgId }, data: { ownerId: null } }).catch(() => {});
+    await prisma.owner.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.organizationStatusHistory.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.subscriptionPayment.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.subscriptionInvoice.deleteMany({ where: { organizationId: orgId } }).catch(() => {});

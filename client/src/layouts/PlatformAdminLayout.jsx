@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
-import { LogOut, LayoutDashboard, Building2, Users, UserCog, ScrollText, MessagesSquare, Inbox, Layers, Receipt, TrendingUp, Wrench, DatabaseBackup, Menu, X, ChevronDown } from 'lucide-react';
+import { LogOut, LayoutDashboard, Building2, Users, UserCog, ScrollText, MessagesSquare, Inbox, Layers, Receipt, TrendingUp, Database, Wrench, DatabaseBackup, Menu, X, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import { signOutWithNotice } from '../components/ui/SignOutOverlay.jsx';
 import { ThemeToggle } from '../components/ui/ThemeToggle.jsx';
@@ -17,6 +17,7 @@ const NAV = [
   { to: '/platform-admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/platform-admin/analytics', label: 'Analytics', icon: TrendingUp, permission: 'analytics:read' },
   { to: '/platform-admin/organizations', label: 'Organizations', icon: Building2, permission: 'companies:read' },
+  { to: '/platform-admin/data', label: 'Data', icon: Database, permission: 'data:read' },
   { to: '/platform-admin/plans', label: 'Plans', icon: Layers, permission: 'plans:read' },
   { to: '/platform-admin/billing', label: 'Billing', icon: Receipt, permission: 'billing:read' },
   { to: '/platform-admin/administrators', label: 'Administrators', icon: Users, permission: 'admins:manage' },
