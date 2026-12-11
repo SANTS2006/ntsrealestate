@@ -6,7 +6,7 @@ import * as subs from '../src/services/subscription.service.js';
 import * as platformAdmin from '../src/services/platformAdmin.service.js';
 import * as data from '../src/services/dataManagement.service.js';
 import * as change from '../src/services/planChange.service.js';
-import { handleMonimeWebhook } from '../src/services/onlinePayment.service.js';
+import { handleMonimeWebhook, reconcileOnlinePayments } from '../src/services/onlinePayment.service.js';
 import { signMonimePayload } from '../src/integrations/monime/signature.js';
 import * as billing from '../src/services/billing.service.js';
 import { getAccessState, invalidateAccess } from '../src/services/subscription/accessGate.js';
@@ -214,6 +214,17 @@ try {
   const replay = await hook();
   check('replaying the webhook records nothing twice', replay.duplicate === true && (await prisma.subscriptionPayment.count({ where: { invoiceId: mInv.id } })) === 1);
 
+  // 9h. reconciliation finds a paid checkout whose webhook never arrived
+  const inv3 = (await billing.generateInvoice(orgId, actor)).invoice;
+  const sess2 = { ok: true, status: 200, json: async () => ({ success: true, messages: [], result: { id: 'sps-smoke-2', status: 'completed', reference: inv3.id, lineItems: { data: [{ type: 'custom', quantity: 1, price: { currency: inv3.currency, value: Number(inv3.amount) * 100 } }] } } }) };
+  await prisma.onlinePaymentSession.create({ data: { sessionId: 'sps-smoke-2', invoiceId: inv3.id, organizationId: orgId, createdAt: new Date(Date.now() - 10 * 60000) } });
+  const rec = await reconcileOnlinePayments({ config: mConfig, fetchImpl: async () => sess2 });
+  check('reconciliation records a payment Monime says was completed', rec.paid === 1 && (await prisma.subscriptionInvoice.findUnique({ where: { id: inv3.id } })).status === 'paid');
+  const rec2 = await reconcileOnlinePayments({ config: mConfig, fetchImpl: async () => sess2 });
+  check('a second reconciliation run finds nothing to do', rec2.checked === 0 && (await prisma.onlinePaymentSession.findUnique({ where: { sessionId: 'sps-smoke-2' } })).status === 'completed');
+  const reversedHook = await (async () => { await billing.reversePayment(monimePay.id, 'Smoke: admin reverses the first online payment', actor); return hook(); })();
+  check('a payment an admin reversed is not silently re-recorded by a replayed webhook', reversedHook.duplicate === true && (await prisma.subscriptionInvoice.findUnique({ where: { id: mInv.id } })).status === 'open');
+
   // 10. a plan that was never used can be deleted
   const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);
   await plans.deletePlan(c.id, actor);
@@ -228,6 +239,7 @@ try {
   if (orgId) {
     await prisma.property.updateMany({ where: { organizationId: orgId }, data: { ownerId: null } }).catch(() => {});
     await prisma.owner.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
+    await prisma.onlinePaymentSession.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.organizationStatusHistory.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.subscriptionPayment.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.subscriptionInvoice.deleteMany({ where: { organizationId: orgId } }).catch(() => {});

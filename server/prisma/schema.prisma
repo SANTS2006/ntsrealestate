@@ -1710,6 +1710,7 @@ model SubscriptionInvoice {
 
   subscription   TenantSubscription        @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   payments       SubscriptionPayment[]
+  onlineSessions OnlinePaymentSession[]
 
   @@unique([subscriptionId, periodStart])
   @@index([organizationId, status])
@@ -1766,4 +1767,24 @@ enum PlatformRole {
   admin
   support
   finance
+}
+
+// Checkouts started at a payment provider for a subscription invoice. Lets a scheduled job re-check any that
+// were paid but whose webhook never arrived. Never deleted (restrict foreign key).
+model OnlinePaymentSession {
+  id             String              @id @default(uuid()) @db.Uuid
+  provider       String              @default("monime")
+  sessionId      String              @unique @map("session_id")
+  invoiceId      String              @map("invoice_id") @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  // pending | completed | cancelled | expired | mismatch
+  status         String              @default("pending")
+  lastCheckedAt  DateTime?           @map("last_checked_at") @db.Timestamptz
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz
+
+  invoice        SubscriptionInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([invoiceId])
+  @@map("online_payment_sessions")
 }
