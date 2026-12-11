@@ -3,6 +3,7 @@ import { AppError } from '../utils/AppError.js';
 import { PLAN_FEATURES } from '../constants/planFeatures.js';
 import { platformAudit } from './platformAudit.service.js';
 import { getUsage } from './subscription.service.js';
+import { notifyCompanyAdmins, messages } from './subscriptionNotifications.js';
 import { effectivePrice, scheduledPrices, restrictiveChanges, featureDiff, exceedsLimit } from './subscription/planRules.js';
 
 const num = (d) => (d === null || d === undefined ? null : Number(d));
@@ -297,6 +298,7 @@ export async function migrateSubscribers({ fromPlanId, toPlanId, reprice = false
           },
         });
       });
+      notifyCompanyAdmins(row.organization.id, ...messages.planChanged(to.name, row.currentPrice, row.interval));
       migrated.push(row.organization);
     } catch (err) {
       skipped.push({ organization: row.organization, reason: 'could not be migrated' });

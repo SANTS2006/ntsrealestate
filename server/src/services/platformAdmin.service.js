@@ -1,5 +1,6 @@
 import { prisma } from '../config/database.js';
 import { assignPlan } from './subscription.service.js';
+import { notifyCompanyAdmins, messages as subMessages } from './subscriptionNotifications.js';
 import { permissionsFor } from '../constants/platformPermissions.js';
 import { getAccessState } from './subscription/accessGate.js';
 import { canChangeCompanyStatus, statusNeedsReason, companyStatusAction } from './companyStatus.js';
@@ -320,6 +321,8 @@ export async function setOrganizationStatusByPlatformAdmin(organizationId, statu
   ]);
   logger.info({ organizationId, status }, 'organization status changed by platform admin');
   const action = companyStatusAction(organization.status, status);
+  const note = { suspended: subMessages.companySuspended, deleted: subMessages.companyDeleted, restored: subMessages.companyRestored, reactivated: subMessages.companyRestored }[action];
+  if (note) notifyCompanyAdmins(organizationId, ...note());
   await platformAudit({ actor, action: `organization.${action}`, targetType: 'organization', targetId: organizationId, targetLabel: organization.name, details: { from: organization.status, to: status, reason }, req });
   const billing = status === 'active' ? await getAccessState(organizationId) : { blocked: false };
   return { ...serializeOrganizationForPlatformAdmin(updated), billingPaused: billing.blocked };

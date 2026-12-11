@@ -4,6 +4,7 @@ import { AppError } from '../utils/AppError.js';
 import { buildPaginationMeta } from '../utils/pagination.js';
 import { platformAudit } from './platformAudit.service.js';
 import { invalidateAccess } from './subscription/accessGate.js';
+import { notifyCompanyAdmins, messages } from './subscriptionNotifications.js';
 import { addDays, periodEnd, nextInvoicePeriod, PAYMENT_REACTIVATES } from './subscription/planRules.js';
 
 const num = (d) => (d === null || d === undefined ? null : Number(d));
@@ -58,6 +59,7 @@ export async function generateInvoice(organizationId, actor = SYSTEM, req) {
           createdById: actor?.id ?? null, createdByName: actorName(actor),
         },
       });
+      notifyCompanyAdmins(organizationId, ...messages.invoiceCreated({ number: invoice.number, amount: num(invoice.amount), currency: invoice.currency, periodStart, periodEnd: end, dueDate }));
       if (actor?.id) await platformAudit({ actor, action: 'billing.invoice_created', targetType: 'invoice', targetId: invoice.id, targetLabel: `${invoice.number} · ${sub.organization.name}`, details: { amount: num(invoice.amount), currency: invoice.currency, periodStart, periodEnd: end }, req });
       return { invoice, created: true };
     } catch (err) {
@@ -131,6 +133,7 @@ export async function recordPayment(invoiceId, { amount, currency, method, refer
   });
 
   invalidateAccess(result.invoice.organizationId);
+  notifyCompanyAdmins(result.invoice.organizationId, ...messages.paymentReceived({ number: result.invoice.number, amount, currency }, result.reactivated));
   await platformAudit({
     actor, action: 'billing.payment_recorded', targetType: 'invoice', targetId: invoiceId, targetLabel: result.invoice.number,
     details: { amount, currency, method, reference, reactivated: result.reactivated }, req,
@@ -159,6 +162,7 @@ export async function reversePayment(paymentId, reason, actor, req) {
     return { organizationId: sub.organizationId, invoice };
   });
   invalidateAccess(out.organizationId);
+  notifyCompanyAdmins(out.organizationId, ...messages.paymentReversed({ number: out.invoice.number }));
   await platformAudit({ actor, action: 'billing.payment_reversed', targetType: 'invoice', targetId: out.invoice.id, targetLabel: out.invoice.number, details: { reason }, req });
   return { reversed: true };
 }
@@ -227,9 +231,39 @@ export async function markOverdue(now = new Date()) {
     if (res.count === 1) {
       marked += 1;
       invalidateAccess(s.organizationId);
+      notifyCompanyAdmins(s.organizationId, ...messages.pastDue(Number(process.env.SUBSCRIPTION_GRACE_DAYS ?? 3)));
       await prisma.subscriptionEvent.create({ data: { subscriptionId: s.id, organizationId: s.organizationId, type: 'status_changed', fromStatus: 'active', toStatus: 'past_due', reason: 'Billing period ended without payment', actorName: 'System' } });
     }
   }
   if (marked) logger.info({ marked }, 'subscriptions marked past due');
   return { marked };
+}
+
+// ─────────────────────────── Reminders (each sent once) ───────────────────────────
+
+const REMINDER_DAYS = 3;
+
+// Reminds company administrators about a trial about to end and an invoice about to fall due. Every reminder is
+// recorded as a subscription event the first time it is sent, so running this hourly never repeats one.
+export async function sendReminders(now = new Date()) {
+  const horizon = addDays(now, REMINDER_DAYS);
+  let sent = 0;
+
+  const trials = await prisma.tenantSubscription.findMany({ where: { status: 'trialing', trialEndsAt: { gt: now, lte: horizon } }, select: { id: true, organizationId: true, trialEndsAt: true } });
+  for (const t of trials) {
+    if (await prisma.subscriptionEvent.count({ where: { subscriptionId: t.id, type: 'reminder_trial_ending' } })) continue;
+    await prisma.subscriptionEvent.create({ data: { subscriptionId: t.id, organizationId: t.organizationId, type: 'reminder_trial_ending', actorName: 'System' } });
+    notifyCompanyAdmins(t.organizationId, ...messages.trialEndingSoon(t.trialEndsAt));
+    sent += 1;
+  }
+
+  const invoices = await prisma.subscriptionInvoice.findMany({ where: { status: 'open', dueDate: { lte: horizon } }, select: { id: true, number: true, organizationId: true, subscriptionId: true, amount: true, currency: true, dueDate: true } });
+  for (const i of invoices) {
+    if (await prisma.subscriptionEvent.count({ where: { subscriptionId: i.subscriptionId, type: 'reminder_invoice_due', details: { path: ['invoiceId'], equals: i.id } } })) continue;
+    await prisma.subscriptionEvent.create({ data: { subscriptionId: i.subscriptionId, organizationId: i.organizationId, type: 'reminder_invoice_due', details: { invoiceId: i.id, number: i.number }, actorName: 'System' } });
+    notifyCompanyAdmins(i.organizationId, ...messages.invoiceDueSoon({ number: i.number, amount: num(i.amount), currency: i.currency, dueDate: i.dueDate }));
+    sent += 1;
+  }
+  if (sent) logger.info({ sent }, 'subscription reminders sent');
+  return { sent };
 }

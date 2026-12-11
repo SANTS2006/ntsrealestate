@@ -43,6 +43,12 @@ try {
   await prisma.property.updateMany({ where: { organizationId: orgId }, data: { status: 'archived' } });
   check('archived properties do not count', !(await throwsCode(() => subs.assertWithinLimit(orgId, 'properties'), 'PLAN_LIMIT_REACHED')));
 
+  // 4b. reminders are sent once
+  await prisma.tenantSubscription.update({ where: { organizationId: orgId }, data: { trialEndsAt: new Date(Date.now() + 2 * 86400000) } });
+  await billing.sendReminders(); await billing.sendReminders();
+  check('trial-ending reminder recorded exactly once', (await prisma.subscriptionEvent.count({ where: { organizationId: orgId, type: 'reminder_trial_ending' } })) === 1);
+  await prisma.tenantSubscription.update({ where: { organizationId: orgId }, data: { trialEndsAt: new Date(Date.now() + 14 * 86400000) } });
+
   // 5. price change keeps history and grandfathers the subscriber
   const changed = await plans.changePrice(a.id, { interval: 'monthly', amount: 150, currency: 'SLE', reason: 'Smoke test increase' }, actor);
   const after = (await subs.getOrganizationSubscription(orgId)).subscription;

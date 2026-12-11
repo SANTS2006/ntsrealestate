@@ -4,6 +4,7 @@ import { AppError } from '../utils/AppError.js';
 import { PLAN_FEATURE_KEYS } from '../constants/planFeatures.js';
 import { platformAudit } from './platformAudit.service.js';
 import { invalidateAccess } from './subscription/accessGate.js';
+import { notifyCompanyAdmins, messages } from './subscriptionNotifications.js';
 import {
   UNLIMITED, addDays, periodEnd, effectivePrice, exceedsLimit, featureAllowed, canTransition, DEFAULT_TRIAL_DAYS,
 } from './subscription/planRules.js';
@@ -184,6 +185,9 @@ export async function assignPlanByPlatformAdmin(organizationId, body, actor, req
     details: { planId: body.planId, interval: body.interval, trial: result.subscription.status === 'trialing' }, req,
   });
   invalidateAccess(organizationId);
+  const sub = result.subscription;
+  const price = { amount: Number(sub.priceAmount), currency: sub.priceCurrency };
+  notifyCompanyAdmins(organizationId, ...(sub.status === 'trialing' && result.created ? messages.trialStarted(sub.plan.name, sub.trialEndsAt) : messages.planChanged(sub.plan.name, price, sub.interval)));
   return getOrganizationSubscription(organizationId);
 }
 
@@ -209,6 +213,8 @@ export async function setSubscriptionStatus(organizationId, status, reason, acto
     }),
   ]);
   invalidateAccess(organizationId);
+  const note = { suspended: messages.suspended, cancelled: messages.cancelled, active: messages.reactivated }[status];
+  if (note) notifyCompanyAdmins(organizationId, ...note());
   await platformAudit({
     actor, action: 'subscription.status_changed', targetType: 'organization', targetId: organizationId, targetLabel: sub.organization.name,
     details: { from: sub.status, to: status, reason }, req,
@@ -234,6 +240,7 @@ export async function expireTrials(now = new Date()) {
     if (res.count === 1 && free) continue;
     if (res.count === 1) {
       invalidateAccess(s.organizationId);
+      notifyCompanyAdmins(s.organizationId, ...messages.trialExpired());
       expired += 1;
       await prisma.subscriptionEvent.create({
         data: { subscriptionId: s.id, organizationId: s.organizationId, type: 'trial_expired', fromStatus: 'trialing', toStatus: 'expired', actorName: 'System' },
