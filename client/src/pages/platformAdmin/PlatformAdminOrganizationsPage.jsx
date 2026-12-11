@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Plus, ExternalLink, ShieldOff, CheckCircle2, Search, Eye } from 'lucide-react';
+import { Building2, Plus, ExternalLink, Search, Eye } from 'lucide-react';
 import { PageHeader } from '../../components/ui/PageHeader.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Alert } from '../../components/ui/Alert.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../components/ui/Table.jsx';
 import { LoadingState } from '../../components/ui/Spinner.jsx';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog.jsx';
+import { StatusBadge, StatusButtons, StatusDialog } from '../../components/platformAdmin/OrgStatus.jsx';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { platformAdminApi } from '../../api/platformAdmin.js';
 import { CreateOrganizationModal } from './CreateOrganizationModal.jsx';
@@ -16,13 +16,15 @@ const APP_ORIGIN = window.location.origin;
 const FILTERS = [
   { value: 'all', label: 'All' },
   { value: 'active', label: 'Active' },
-  { value: 'suspended', label: 'Deactivated' },
+  { value: 'suspended', label: 'Suspended' },
+  { value: 'deleted', label: 'Deleted' },
 ];
 
 export default function PlatformAdminOrganizationsPage() {
   useDocumentTitle('Organizations — Platform Admin');
   const [organizations, setOrganizations] = useState(null);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState(null);
   const [pendingStatusChange, setPendingStatusChange] = useState(null); // { org, nextStatus }
@@ -42,18 +44,12 @@ export default function PlatformAdminOrganizationsPage() {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (organizations ?? []).filter((org) =>
-      (statusFilter === 'all' || org.status === statusFilter)
+      (statusFilter === 'all' ? org.status !== 'deleted' : org.status === statusFilter)
       && (!q || org.name.toLowerCase().includes(q) || org.slug.includes(q) || org.email.toLowerCase().includes(q)));
   }, [organizations, search, statusFilter]);
 
   const onCreated = ({ organization, loginUrl }) => {
     setJustCreated({ organization, loginUrl });
-    load();
-  };
-
-  const confirmStatusChange = async () => {
-    if (!pendingStatusChange) return;
-    await platformAdminApi.setOrganizationStatus(pendingStatusChange.org.id, pendingStatusChange.nextStatus);
     load();
   };
 
@@ -82,6 +78,7 @@ export default function PlatformAdminOrganizationsPage() {
       )}
 
       {error && <Alert variant="error" className="mt-6">{error}</Alert>}
+      {notice && <Alert variant="success" className="mt-6">{notice}</Alert>}
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -136,7 +133,7 @@ export default function PlatformAdminOrganizationsPage() {
                     <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: org.primaryColor }} aria-hidden="true" />
                     <span className="truncate font-medium text-slate-900 dark:text-slate-100">{org.name}</span>
                   </button>
-                  <Badge tone={org.status === 'active' ? 'success' : 'danger'}>{org.status === 'active' ? 'Active' : 'Deactivated'}</Badge>
+                  <StatusBadge status={org.status} />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
                   <a href={`${APP_ORIGIN}/${org.slug}/login`} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1 text-brand-600 dark:text-brand-400">
@@ -147,11 +144,7 @@ export default function PlatformAdminOrganizationsPage() {
                 </div>
                 <div className="flex gap-2">
                   <Button variant="secondary" size="sm" className="flex-1" onClick={() => setDetailId(org.id)}><Eye size={14} aria-hidden="true" />Details</Button>
-                  {org.status === 'active' ? (
-                    <Button variant="danger" size="sm" className="flex-1" onClick={() => setPendingStatusChange({ org, nextStatus: 'suspended' })}><ShieldOff size={14} aria-hidden="true" />Deactivate</Button>
-                  ) : (
-                    <Button variant="secondary" size="sm" className="flex-1" onClick={() => setPendingStatusChange({ org, nextStatus: 'active' })}><CheckCircle2 size={14} aria-hidden="true" />Reactivate</Button>
-                  )}
+                  <StatusButtons org={org} onChange={setPendingStatusChange} className="flex-1" />
                 </div>
               </li>
             ))}
@@ -184,9 +177,7 @@ export default function PlatformAdminOrganizationsPage() {
                   </Td>
                   <Td>{org.userCount ?? '—'}</Td>
                   <Td>
-                    <Badge tone={org.status === 'active' ? 'success' : 'danger'}>
-                      {org.status === 'active' ? 'Active' : 'Deactivated'}
-                    </Badge>
+                    <StatusBadge status={org.status} />
                   </Td>
                   <Td>{new Date(org.createdAt).toLocaleDateString()}</Td>
                   <Td className="text-right">
@@ -195,17 +186,7 @@ export default function PlatformAdminOrganizationsPage() {
                         <Eye size={14} aria-hidden="true" />
                         Details
                       </Button>
-                      {org.status === 'active' ? (
-                        <Button variant="danger" size="sm" onClick={() => setPendingStatusChange({ org, nextStatus: 'suspended' })}>
-                          <ShieldOff size={14} aria-hidden="true" />
-                          Deactivate
-                        </Button>
-                      ) : (
-                        <Button variant="secondary" size="sm" onClick={() => setPendingStatusChange({ org, nextStatus: 'active' })}>
-                          <CheckCircle2 size={14} aria-hidden="true" />
-                          Reactivate
-                        </Button>
-                      )}
+                      <StatusButtons org={org} onChange={setPendingStatusChange} />
                     </div>
                   </Td>
                 </Tr>
@@ -220,19 +201,7 @@ export default function PlatformAdminOrganizationsPage() {
       <CreateOrganizationModal open={createOpen} onClose={() => setCreateOpen(false)} onCreated={onCreated} />
       <OrganizationDetailModal orgId={detailId} onClose={() => setDetailId(null)} onChanged={load} />
 
-      <ConfirmDialog
-        open={Boolean(pendingStatusChange)}
-        onClose={() => setPendingStatusChange(null)}
-        onConfirm={confirmStatusChange}
-        title={pendingStatusChange?.nextStatus === 'active' ? 'Reactivate organization?' : 'Deactivate organization?'}
-        description={
-          pendingStatusChange?.nextStatus === 'active'
-            ? `${pendingStatusChange?.org.name} will be able to sign in again.`
-            : `${pendingStatusChange?.org.name} will lose all access immediately — no one there will be able to sign in until you reactivate it.`
-        }
-        confirmLabel={pendingStatusChange?.nextStatus === 'active' ? 'Reactivate' : 'Deactivate'}
-        variant={pendingStatusChange?.nextStatus === 'active' ? 'primary' : 'danger'}
-      />
+      <StatusDialog change={pendingStatusChange} onClose={() => setPendingStatusChange(null)} onDone={(msg) => { setPendingStatusChange(null); setNotice(msg ?? 'Company updated.'); load(); }} />
     </>
   );
 }

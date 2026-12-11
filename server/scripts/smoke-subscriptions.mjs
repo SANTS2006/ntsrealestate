@@ -3,6 +3,7 @@
 import { prisma } from '../src/config/database.js';
 import * as plans from '../src/services/plan.service.js';
 import * as subs from '../src/services/subscription.service.js';
+import * as platformAdmin from '../src/services/platformAdmin.service.js';
 import * as billing from '../src/services/billing.service.js';
 import { getAccessState, invalidateAccess } from '../src/services/subscription/accessGate.js';
 
@@ -110,6 +111,16 @@ try {
   check('lapsed period marked past due once (idempotent)', m1.marked >= 1 && m2.marked === 0 && (await subs.getOrganizationSubscription(orgId)).subscription.status === 'past_due');
   await subs.setSubscriptionStatus(orgId, 'active', 'Smoke restore', actor);
 
+  // 9c. company lifecycle: suspend, delete, restore, history
+  check('suspending needs a reason', await throwsCode(() => platformAdmin.setOrganizationStatusByPlatformAdmin(orgId, 'suspended', actor, undefined, undefined), 400));
+  const susp = await platformAdmin.setOrganizationStatusByPlatformAdmin(orgId, 'suspended', actor, undefined, 'Smoke suspension');
+  check('company suspended with reason recorded', susp.status === 'suspended' && susp.statusReason === 'Smoke suspension');
+  check('a suspended company can be soft-deleted', (await platformAdmin.setOrganizationStatusByPlatformAdmin(orgId, 'deleted', actor, undefined, 'Smoke delete')).status === 'deleted');
+  check('a deleted company can’t be suspended directly', await throwsCode(() => platformAdmin.setOrganizationStatusByPlatformAdmin(orgId, 'suspended', actor, undefined, 'nope'), 409));
+  const restored = await platformAdmin.setOrganizationStatusByPlatformAdmin(orgId, 'active', actor);
+  check('deleted company restored, data intact', restored.status === 'active' && (await prisma.property.count({ where: { organizationId: orgId } })) === 1 && (await subs.getOrganizationSubscription(orgId)).subscribed);
+  check('every change is in the status history', (await prisma.organizationStatusHistory.count({ where: { organizationId: orgId } })) === 3);
+
   // 10. a plan that was never used can be deleted
   const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);
   await plans.deletePlan(c.id, actor);
@@ -122,6 +133,7 @@ try {
   results.push(false);
 } finally {
   if (orgId) {
+    await prisma.organizationStatusHistory.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.subscriptionPayment.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.subscriptionInvoice.deleteMany({ where: { organizationId: orgId } }).catch(() => {});
     await prisma.property.deleteMany({ where: { organizationId: orgId } }).catch(() => {});

@@ -69,6 +69,15 @@ apiClient.interceptors.response.use(
       return apiClient.request(config);
     }
 
+    // The company was suspended or deleted while someone was signed in: show its unavailable page.
+    const code = error.response?.data?.error?.code;
+    if (error.response?.status === 403 && (code === 'COMPANY_SUSPENDED' || code === 'COMPANY_DELETED')) {
+      let slug = null;
+      try { slug = localStorage.getItem('nts.lastOrgSlug'); } catch { /* storage unavailable */ }
+      const target = slug ? `/${slug}/login` : '/';
+      if (window.location.pathname !== target) window.location.assign(target);
+    }
+
     // The company's subscription has lapsed: everything except billing is paused, so send people to the billing page.
     if (error.response?.status === 402 && error.response?.data?.error?.code === 'SUBSCRIPTION_REQUIRED' && window.location.pathname !== '/billing') {
       window.location.assign('/billing');

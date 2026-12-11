@@ -41,7 +41,7 @@ export const platformAdminApi = {
   createOrganization: (formData) =>
     apiClient.post('/platform-admin/organizations', formData, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 }),
   updateOrganization: (id, body) => apiClient.patch(`/platform-admin/organizations/${id}`, body),
-  setOrganizationStatus: (id, status) => apiClient.patch(`/platform-admin/organizations/${id}/status`, { status }),
+  setOrganizationStatus: (id, status, reason) => apiClient.patch(`/platform-admin/organizations/${id}/status`, { status, ...(reason ? { reason } : {}) }),
   sendOrganizationAdminReset: (id, userId) => apiClient.post(`/platform-admin/organizations/${id}/send-admin-reset`, { userId }),
 
   listAdmins: () => apiClient.get('/platform-admin/admins'),

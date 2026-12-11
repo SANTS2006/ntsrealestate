@@ -1,5 +1,7 @@
 import { prisma } from '../config/database.js';
 import { assignPlan } from './subscription.service.js';
+import { getAccessState } from './subscription/accessGate.js';
+import { canChangeCompanyStatus, statusNeedsReason, companyStatusAction } from './companyStatus.js';
 import { AppError } from '../utils/AppError.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { generateDefaultAdminPassword } from '../utils/defaultPassword.js';
@@ -13,7 +15,7 @@ import {
   findPlatformAdminByEmail, recordPlatformAdminFailedLogin, resetPlatformAdminFailedLogins,
 } from '../repositories/platformAdmin.repository.js';
 import {
-  createOrganization, findOrganizationBySlug, findAllOrganizations, updateOrganization, updateOrganizationStatus,
+  createOrganization, findOrganizationBySlug, findAllOrganizations, updateOrganization,
   findOrganizationById, findOrganizationDetail, getPlatformOverviewCounts,
 } from '../repositories/organization.repository.js';
 import { findUserByEmailGlobal, createUser, findUserById } from '../repositories/user.repository.js';
@@ -141,6 +143,10 @@ function serializeOrganizationForPlatformAdmin(org) {
     slug: org.slug,
     email: org.email,
     status: org.status,
+    statusReason: org.statusReason ?? null,
+    statusChangedAt: org.statusChangedAt ?? null,
+    statusChangedByName: org.statusChangedByName ?? null,
+    deletedAt: org.deletedAt ?? null,
     primaryColor: org.primaryColor,
     secondaryColor: org.secondaryColor,
     phone: org.phone ?? null,
@@ -286,14 +292,36 @@ export async function createOrganizationByPlatformAdmin({
   return { organization: serializeOrganizationForPlatformAdmin(organization), loginUrl };
 }
 
-export async function setOrganizationStatusByPlatformAdmin(organizationId, status, actor, req) {
+// Suspends, soft-deletes, reactivates or restores a company. Suspension and deletion need a reason and are
+// recorded (who, when, why) in the company's status history; nothing is erased and everything can be reversed.
+// Activating a company does not override its subscription: one whose subscription has lapsed stays paused
+// by the billing gate until it pays.
+export async function setOrganizationStatusByPlatformAdmin(organizationId, status, actor, req, reason) {
   const organization = await findOrganizationById(organizationId);
   if (!organization) throw AppError.notFound('Organization not found.');
+  if (organization.status === status) return serializeOrganizationForPlatformAdmin(organization);
+  if (!canChangeCompanyStatus(organization.status, status)) throw AppError.conflict(`A ${organization.status} company can’t be set to ${status}.`);
+  if (statusNeedsReason(status) && !reason) throw AppError.badRequest('Give a reason.');
 
-  const updated = await updateOrganizationStatus(organizationId, status);
+  const now = new Date();
+  const name = `${actor?.firstName ?? ''} ${actor?.lastName ?? ''}`.trim() || actor?.email || 'Platform admin';
+  const [updated] = await prisma.$transaction([
+    prisma.organization.update({
+      where: { id: organizationId },
+      data: {
+        status, statusReason: statusNeedsReason(status) ? reason : null, statusChangedAt: now, statusChangedByName: name,
+        deletedAt: status === 'deleted' ? now : null,
+      },
+    }),
+    prisma.organizationStatusHistory.create({
+      data: { organizationId, fromStatus: organization.status, toStatus: status, reason: reason ?? null, actorId: actor?.id ?? null, actorName: name },
+    }),
+  ]);
   logger.info({ organizationId, status }, 'organization status changed by platform admin');
-  await platformAudit({ actor, action: status === 'active' ? 'organization.reactivated' : 'organization.deactivated', targetType: 'organization', targetId: organizationId, targetLabel: organization.name, req });
-  return serializeOrganizationForPlatformAdmin(updated);
+  const action = companyStatusAction(organization.status, status);
+  await platformAudit({ actor, action: `organization.${action}`, targetType: 'organization', targetId: organizationId, targetLabel: organization.name, details: { from: organization.status, to: status, reason }, req });
+  const billing = status === 'active' ? await getAccessState(organizationId) : { blocked: false };
+  return { ...serializeOrganizationForPlatformAdmin(updated), billingPaused: billing.blocked };
 }
 
 // Public, unauthenticated lookup — powers a tenant's branded login/register/
@@ -320,6 +348,8 @@ export async function getOrganizationBrandingBySlug(slug) {
     secondaryColor: organization.secondaryColor,
     logoUrl,
     active: organization.status === 'active',
+    // 'active' | 'suspended' | 'deleted' — lets the company's own pages show the right unavailable screen.
+    status: organization.status,
   };
 }
 

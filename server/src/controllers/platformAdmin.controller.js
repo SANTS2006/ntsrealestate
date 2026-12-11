@@ -91,7 +91,7 @@ export const createOrganization = asyncHandler(async (req, res) => {
 });
 
 export const setOrganizationStatus = asyncHandler(async (req, res) => {
-  const organization = await platformAdminService.setOrganizationStatusByPlatformAdmin(req.params.id, req.body.status, req.platformAdmin, req);
+  const organization = await platformAdminService.setOrganizationStatusByPlatformAdmin(req.params.id, req.body.status, req.platformAdmin, req, req.body.reason);
   sendSuccess(res, { data: organization });
 });
 

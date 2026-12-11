@@ -3,6 +3,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { Building2, ShieldCheck, TrendingUp, MessageCircle } from 'lucide-react';
 import { Logo } from '../components/ui/Logo.jsx';
 import { MainNotFound } from '../pages/NotFoundPage.jsx';
+import { UnavailableScreen } from '../components/UnavailableScreen.jsx';
 import { ThemeToggle } from '../components/ui/ThemeToggle.jsx';
 import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { useBranding } from '../contexts/BrandingContext.jsx';
@@ -35,7 +36,7 @@ export function AuthLayout({ title, description, children, footer }) {
   const { orgSlug } = useParams();
   const { pathname } = useLocation();
   const { branding, applyTenantBranding } = useBranding();
-  const [status, setStatus] = useState('loading'); // loading | ready | notFound
+  const [status, setStatus] = useState('loading'); // loading | ready | notFound | suspended | deleted
 
   useDocumentTitle(title);
 
@@ -46,7 +47,7 @@ export function AuthLayout({ title, description, children, footer }) {
       .then((res) => {
         if (cancelled) return;
         applyTenantBranding(res.data);
-        setStatus('ready');
+        setStatus(res.data.status === 'suspended' || res.data.status === 'deleted' ? res.data.status : 'ready');
       })
       .catch(() => {
         if (!cancelled) setStatus('notFound');
@@ -62,6 +63,10 @@ export function AuthLayout({ title, description, children, footer }) {
         message="There's no company at this address. Double-check the link, or contact whoever gave it to you."
       />
     );
+  }
+
+  if (status === 'suspended' || status === 'deleted') {
+    return <UnavailableScreen kind={status} brandName={branding.name} logoUrl={branding.logoUrl} />;
   }
 
   if (status === 'loading') {

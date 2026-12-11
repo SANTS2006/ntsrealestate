@@ -44,7 +44,8 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     }
 
     if (user.orgStatus !== 'active') {
-      return req.session.destroy(() => next(AppError.forbidden('This company has been deactivated and all access has been revoked. Please contact the platform administrator.')));
+      const deleted = user.orgStatus === 'deleted';
+      return req.session.destroy(() => next(new AppError(deleted ? 'COMPANY_DELETED' : 'COMPANY_SUSPENDED', deleted ? 'This company is no longer available.' : 'This company is temporarily unavailable. Please contact the business administrator.', 403)));
     }
 
     await assertSubscriptionAccess(user.organizationId, req);
@@ -65,6 +66,11 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     const user = await findUserByIdUnscoped(payload.sub);
     if (!user || user.status !== 'active' || user.organizationId !== payload.org) {
       throw AppError.unauthorized('This access token is no longer valid.');
+    }
+    // A suspended or deleted company's tokens stop working immediately.
+    const ctx = await findAuthContext(user.id);
+    if (ctx && ctx.orgStatus !== 'active') {
+      throw new AppError(ctx.orgStatus === 'deleted' ? 'COMPANY_DELETED' : 'COMPANY_SUSPENDED', 'This company is unavailable.', 403);
     }
     await assertSubscriptionAccess(user.organizationId, req);
     req.user = { id: user.id, organizationId: user.organizationId, roles: payload.roles ?? [], authMethod: 'jwt' };

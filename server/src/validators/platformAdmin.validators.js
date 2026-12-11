@@ -30,8 +30,9 @@ export const createOrganizationSchema = z.object({
 export const organizationStatusSchema = z.object({
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    status: z.enum(['active', 'suspended']),
-  }).strict(),
+    status: z.enum(['active', 'suspended', 'deleted']),
+    reason: z.string().trim().min(3, 'Give a reason.').max(300).optional(),
+  }).strict().refine((b) => b.status === 'active' || b.reason, { message: 'Give a reason.', path: ['reason'] }),
 });
 
 export const orgSlugParamSchema = z.object({
