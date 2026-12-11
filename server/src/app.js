@@ -61,7 +61,8 @@ export function createApp() {
 
   // Body size limits guard against oversized-payload DoS; JSON only for the
   // API surface (file uploads use multipart, handled per-route with Multer).
-  app.use(express.json({ limit: '1mb' }));
+  // The raw bytes of Monime's webhooks are kept alongside the parsed body: their signature is computed over the raw bytes.
+  app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/v1/webhooks/')) req.rawBody = buf; } }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
 

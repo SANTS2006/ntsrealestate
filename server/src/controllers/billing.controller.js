@@ -3,6 +3,7 @@ import { sendSuccess } from '../utils/apiResponse.js';
 import { parsePagination } from '../utils/pagination.js';
 import * as billing from '../services/billing.service.js';
 import * as change from '../services/planChange.service.js';
+import { startOnlinePayment, onlinePaymentsEnabled } from '../services/onlinePayment.service.js';
 import { getPlatformAnalytics } from '../services/platformAnalytics.service.js';
 
 const as = (req) => req.platformAdmin;
@@ -39,6 +40,9 @@ export const myPayments = asyncHandler(async (req, res) => {
   const r = await billing.listPayments({ ...page(req), organizationId: req.user.organizationId });
   sendSuccess(res, { data: r.payments, meta: r.meta });
 });
+
+export const onlinePaymentStatus = asyncHandler(async (req, res) => sendSuccess(res, { data: { enabled: onlinePaymentsEnabled() } }));
+export const payOnline = asyncHandler(async (req, res) => sendSuccess(res, { data: await startOnlinePayment(req.params.id, req.user.organizationId) }));
 
 // ── Plan changes ──
 

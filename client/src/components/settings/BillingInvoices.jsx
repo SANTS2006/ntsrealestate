@@ -3,6 +3,8 @@ import { Alert } from '../ui/Alert.jsx';
 import { Badge } from '../ui/Badge.jsx';
 import { LoadingState } from '../ui/Spinner.jsx';
 import { apiClient } from '../../api/client.js';
+import { Button } from '../ui/Button.jsx';
+import { hasPermission } from '../../config/capabilities.js';
 import { money, dateFmt } from '../platformAdmin/planUi.jsx';
 
 const TONE = { open: 'warning', paid: 'success', void: 'neutral' };
@@ -12,7 +14,17 @@ const TONE = { open: 'warning', paid: 'success', void: 'neutral' };
 export function BillingInvoices() {
   const [invoices, setInvoices] = useState(null);
   const [error, setError] = useState(null);
+  const [online, setOnline] = useState(false);
+  const [paying, setPaying] = useState(null);
   useEffect(() => { apiClient.get('/billing/invoices', { params: { pageSize: 50 } }).then((r) => setInvoices(r.data)).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { apiClient.get('/billing/online-payments').then((r) => setOnline(Boolean(r.data.enabled))).catch(() => {}); }, []);
+
+  // Sends the person to Monime's payment page. The invoice only shows as paid once Monime confirms the payment to us.
+  const payOnline = async (id) => {
+    setPaying(id); setError(null);
+    try { const r = await apiClient.post(`/billing/invoices/${id}/pay`); window.location.assign(r.data.redirectUrl); } catch (e) { setError(e.message); setPaying(null); }
+  };
+  const canPay = online && hasPermission('organizations:update');
 
   if (error) return <Alert variant="error">{error}</Alert>;
   if (!invoices) return <LoadingState label="Loading invoices…" />;
@@ -22,7 +34,7 @@ export function BillingInvoices() {
     <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
       <table className="min-w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-900 dark:text-slate-400">
-          <tr><th className="px-3 py-2">Invoice</th><th className="px-3 py-2">Period</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Due</th><th className="px-3 py-2">Status</th></tr>
+          <tr><th className="px-3 py-2">Invoice</th><th className="px-3 py-2">Period</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Due</th><th className="px-3 py-2">Status</th>{canPay && <th className="px-3 py-2" />}</tr>
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
           {invoices.map((i) => (
@@ -35,6 +47,7 @@ export function BillingInvoices() {
                 <Badge tone={i.overdue ? 'danger' : TONE[i.status]}>{i.overdue ? 'overdue' : i.status}</Badge>
                 {i.status === 'paid' && <span className="block text-xs text-slate-500">paid {dateFmt(i.paidAt)}</span>}
               </td>
+              {canPay && <td className="px-3 py-2 text-right">{i.status === 'open' && i.amount > 0 && <Button size="sm" loading={paying === i.id} onClick={() => payOnline(i.id)}>Pay online</Button>}</td>}
             </tr>
           ))}
         </tbody>

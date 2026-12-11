@@ -40,6 +40,7 @@ import { clientErrorsRouter } from './clientErrors.routes.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { requireFeature } from '../../middleware/entitlements.js';
 import { billingRouter } from './billing.routes.js';
+import { webhooksRouter } from './webhooks.routes.js';
 
 // /settings is covered by PATCH /organizations/me (Phase 5) — organization
 // settings live in Organization.settings (JSONB), so no separate resource
@@ -69,6 +70,7 @@ v1Router.use('/auth', authRouter);
 v1Router.use('/users', usersRouter);
 v1Router.use('/organizations', organizationsRouter);
 v1Router.use('/billing', billingRouter);
+v1Router.use('/webhooks', webhooksRouter);
 v1Router.use('/roles', rolesRouter);
 v1Router.use('/permissions', permissionsRouter);
 v1Router.use('/documents', documentsRouter);

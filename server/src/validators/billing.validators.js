@@ -12,6 +12,8 @@ export const analyticsSchema = z.object({
   query: z.object({ days: z.coerce.number().int().min(1).max(800).optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional() }),
 });
 
+export const payInvoiceSchema = z.object({ params: id });
+
 export const generateInvoiceSchema = z.object({ body: z.object({ organizationId: z.string().uuid() }).strict() });
 
 export const recordPaymentSchema = z.object({

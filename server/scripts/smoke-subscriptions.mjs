@@ -6,6 +6,8 @@ import * as subs from '../src/services/subscription.service.js';
 import * as platformAdmin from '../src/services/platformAdmin.service.js';
 import * as data from '../src/services/dataManagement.service.js';
 import * as change from '../src/services/planChange.service.js';
+import { handleMonimeWebhook } from '../src/services/onlinePayment.service.js';
+import { signMonimePayload } from '../src/integrations/monime/signature.js';
 import * as billing from '../src/services/billing.service.js';
 import { getAccessState, invalidateAccess } from '../src/services/subscription/accessGate.js';
 
@@ -189,6 +191,23 @@ try {
   await billing.recordPayment(renewal.invoice.id, { amount: 150, currency: 'SLE', method: 'bank_transfer', reference: 'DOWN-1' }, actor);
   const downgraded = (await subs.getOrganizationSubscription(orgId)).subscription;
   check('paying the renewal applies the downgrade and clears the schedule', downgraded.plan.id === a.id && downgraded.price.amount === 150 && (await prisma.tenantSubscription.findUnique({ where: { organizationId: orgId } })).pendingPlanId === null);
+
+  // 9g. Monime webhook: verified, independently confirmed, idempotent
+  const mInv = (await billing.generateInvoice(orgId, actor)).invoice;
+  const mSecret = 'smoke-webhook-secret-0123456789';
+  const mConfig = { token: 'mon_test_smoketoken', spaceId: 'spc-smoke', base: 'https://api.example.test' };
+  const mBody = Buffer.from(JSON.stringify({ apiVersion: 'caph.2025-08-23', event: { id: 'wke-1', name: 'checkout_session.completed', timestamp: String(Math.floor(Date.now() / 1000)) }, object: { id: 'sps-smoke-1', type: 'checkout_session' }, data: { id: 'sps-smoke-1' } }));
+  const sessionFor = (value, status = 'completed', currency = 'SLE') => async () => ({ ok: true, status: 200, json: async () => ({ success: true, messages: [], result: { id: 'sps-smoke-1', status, reference: mInv.id, lineItems: { data: [{ type: 'custom', quantity: 1, price: { currency, value } }] } } }) });
+  const hook = (over = {}) => handleMonimeWebhook({ rawBody: mBody, signatureHeader: signMonimePayload({ rawBody: mBody, secret: mSecret }), secret: mSecret, config: mConfig, fetchImpl: sessionFor(Number(mInv.amount) * 100), ...over });
+  check('a webhook with a bad signature is rejected', await throwsCode(() => hook({ signatureHeader: 't=1,v1=AAAA' }), 401));
+  check('a completed event whose session isn’t completed pays nothing', (await hook({ fetchImpl: sessionFor(Number(mInv.amount) * 100, 'pending') })).handled === false && (await prisma.subscriptionInvoice.findUnique({ where: { id: mInv.id } })).status === 'open');
+  check('a payment of the wrong amount is not recorded', (await hook({ fetchImpl: sessionFor(100) })).reason === 'amount mismatch' && (await prisma.subscriptionInvoice.findUnique({ where: { id: mInv.id } })).status === 'open');
+  const okHook = await hook();
+  const paidInv = await prisma.subscriptionInvoice.findUnique({ where: { id: mInv.id } });
+  const monimePay = await prisma.subscriptionPayment.findFirst({ where: { invoiceId: mInv.id } });
+  check('a verified, confirmed payment marks the invoice paid (provider monime)', okHook.handled && paidInv.status === 'paid' && monimePay.provider === 'monime' && monimePay.reference === 'sps-smoke-1');
+  const replay = await hook();
+  check('replaying the webhook records nothing twice', replay.duplicate === true && (await prisma.subscriptionPayment.count({ where: { invoiceId: mInv.id } })) === 1);
 
   // 10. a plan that was never used can be deleted
   const c = await plans.createPlan({ code: `smoke-c-${tag}`, name: 'Smoke C', currency: 'SLE', trialEnabled: true, trialDays: 14, features: [], isPublic: true, prices: { monthly: 1 } }, actor);

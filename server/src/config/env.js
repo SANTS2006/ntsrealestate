@@ -92,6 +92,12 @@ const envSchema = z.object({
   EMAIL_FROM_NAME: z.string().optional(),
   EMAIL_FROM_ADDRESS: z.string().email().optional(),
   SUPPORT_EMAIL: z.string().email().optional(),
+  // Monime (online payment of subscription invoices). All optional: without them the app simply doesn't offer online payment.
+  MONIME_ACCESS_TOKEN: z.string().min(10).optional(),
+  MONIME_SPACE_ID: z.string().regex(/^spc-/, 'MONIME_SPACE_ID looks like spc-…').optional(),
+  MONIME_WEBHOOK_SECRET: z.string().min(16).optional(),
+  MONIME_API_BASE: z.string().url().default('https://api.monime.io'),
+  MONIME_API_VERSION: z.enum(['caph.2025-08-23', 'caph.2025-06-20']).optional(),
 
   EMAIL_HOST: z.string().optional(),
   EMAIL_PORT: z.coerce.number().int().positive().optional(),

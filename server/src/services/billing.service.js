@@ -103,7 +103,7 @@ export async function voidInvoice(invoiceId, reason, actor, req) {
 // Records a payment received outside the system (cash, bank transfer, mobile money …) against an open invoice.
 // The whole invoice must be paid, in its own currency. The invoice is claimed atomically, so two admins
 // recording at once, or the same reference twice, can never produce two payments.
-export async function recordPayment(invoiceId, { amount, currency, method, reference, note, receivedAt }, actor, req) {
+export async function recordPayment(invoiceId, { amount, currency, method, reference, note, receivedAt, provider = 'manual' }, actor, req) {
   const when = receivedAt ?? new Date();
   const result = await prisma.$transaction(async (tx) => {
     const invoice = await tx.subscriptionInvoice.findUnique({ where: { id: invoiceId }, include: { subscription: true } });
@@ -119,7 +119,7 @@ export async function recordPayment(invoiceId, { amount, currency, method, refer
     try {
       payment = await tx.subscriptionPayment.create({
         data: {
-          invoiceId, organizationId: invoice.organizationId, amount, currency, method, reference: reference ?? null, note: note ?? null, receivedAt: when,
+          invoiceId, organizationId: invoice.organizationId, amount, currency, method, provider, reference: reference ?? null, note: note ?? null, receivedAt: when,
           recordedById: actor?.id ?? null, recordedByName: actorName(actor),
         },
       });
