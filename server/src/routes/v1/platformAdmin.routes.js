@@ -10,7 +10,7 @@ import * as backupController from '../../controllers/backup.controller.js';
 import * as platformInquiryController from '../../controllers/platformInquiry.controller.js';
 import * as planController from '../../controllers/plan.controller.js';
 import * as billingController from '../../controllers/billing.controller.js';
-import { listInvoicesSchema, listPaymentsSchema, generateInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, reversePaymentSchema } from '../../validators/billing.validators.js';
+import { analyticsSchema, listInvoicesSchema, listPaymentsSchema, generateInvoiceSchema, recordPaymentSchema, voidInvoiceSchema, reversePaymentSchema } from '../../validators/billing.validators.js';
 import {
   listPlansSchema, createPlanSchema, planIdSchema, updatePlanSchema, changePriceSchema, planStatusSchema,
   migrationPreviewSchema, migrateSchema, assignPlanSchema, subscriptionStatusSchema,
@@ -39,6 +39,7 @@ platformAdminRouter.post('/plans/:id/status', admin, csrfProtection, validate(pl
 platformAdminRouter.get('/plans/:id/subscribers', admin, validate(planIdSchema), planController.subscribers);
 platformAdminRouter.get('/plans/:id/migration-preview', admin, validate(migrationPreviewSchema), planController.migrationPreview);
 platformAdminRouter.post('/plans/:id/migrate', admin, csrfProtection, validate(migrateSchema), planController.migrate);
+platformAdminRouter.get('/analytics', admin, validate(analyticsSchema), billingController.analytics);
 platformAdminRouter.get('/billing/invoices', admin, validate(listInvoicesSchema), billingController.listInvoices);
 platformAdminRouter.post('/billing/invoices', admin, csrfProtection, validate(generateInvoiceSchema), billingController.generateInvoice);
 platformAdminRouter.post('/billing/invoices/:id/payments', admin, csrfProtection, validate(recordPaymentSchema), billingController.recordPayment);

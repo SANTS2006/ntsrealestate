@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
-import { LogOut, LayoutDashboard, Building2, Users, UserCog, ScrollText, MessagesSquare, Inbox, Layers, Receipt, Wrench, DatabaseBackup, Menu, X, ChevronDown } from 'lucide-react';
+import { LogOut, LayoutDashboard, Building2, Users, UserCog, ScrollText, MessagesSquare, Inbox, Layers, Receipt, TrendingUp, Wrench, DatabaseBackup, Menu, X, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import { signOutWithNotice } from '../components/ui/SignOutOverlay.jsx';
 import { ThemeToggle } from '../components/ui/ThemeToggle.jsx';
@@ -15,6 +15,7 @@ import { AdminAvatar } from '../components/platformAdmin/AdminAvatar.jsx';
 
 const NAV = [
   { to: '/platform-admin', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/platform-admin/analytics', label: 'Analytics', icon: TrendingUp },
   { to: '/platform-admin/organizations', label: 'Organizations', icon: Building2 },
   { to: '/platform-admin/plans', label: 'Plans', icon: Layers },
   { to: '/platform-admin/billing', label: 'Billing', icon: Receipt },

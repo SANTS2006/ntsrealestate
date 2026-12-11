@@ -2,6 +2,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { parsePagination } from '../utils/pagination.js';
 import * as billing from '../services/billing.service.js';
+import { getPlatformAnalytics } from '../services/platformAnalytics.service.js';
 
 const as = (req) => req.platformAdmin;
 const page = (req) => parsePagination(req.query);
@@ -22,6 +23,11 @@ export const generateInvoice = asyncHandler(async (req, res) => {
 export const recordPayment = asyncHandler(async (req, res) => sendSuccess(res, { statusCode: 201, data: await billing.recordPayment(req.params.id, req.body, as(req), req), message: 'Payment recorded.' }));
 export const voidInvoice = asyncHandler(async (req, res) => sendSuccess(res, { data: await billing.voidInvoice(req.params.id, req.body.reason, as(req), req), message: 'Invoice voided.' }));
 export const reversePayment = asyncHandler(async (req, res) => sendSuccess(res, { data: await billing.reversePayment(req.params.id, req.body.reason, as(req), req), message: 'Payment reversed.' }));
+
+export const analytics = asyncHandler(async (req, res) => {
+  const { days, from, to } = req.query;
+  sendSuccess(res, { data: await getPlatformAnalytics({ days: days ? Number(days) : undefined, from, to }) });
+});
 
 // ── A company's own administrators (always scoped to their organization) ──
 export const myInvoices = asyncHandler(async (req, res) => {

@@ -62,6 +62,7 @@ export const platformAdminApi = {
   getOrganizationSubscription: (orgId) => apiClient.get(`/platform-admin/organizations/${orgId}/subscription`),
   assignPlan: (orgId, body) => apiClient.put(`/platform-admin/organizations/${orgId}/subscription`, body),
   setSubscriptionStatus: (orgId, body) => apiClient.patch(`/platform-admin/organizations/${orgId}/subscription/status`, body),
+  analytics: (params) => apiClient.get('/platform-admin/analytics', { params }),
   billingInvoices: (params) => apiClient.get('/platform-admin/billing/invoices', { params }),
   billingPayments: (params) => apiClient.get('/platform-admin/billing/payments', { params }),
   generateInvoice: (organizationId) => apiClient.post('/platform-admin/billing/invoices', { organizationId }),
